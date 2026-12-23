@@ -1,0 +1,16 @@
+[package]
+name = "ak820ctl"
+version = "0.1.0"
+edition = "2021"
+description = "Control Ajazz AK820 Pro backlight and TFT clock over USB HID"
+license = "GPL-3.0-or-later"
+readme = "README.md"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+hidapi = { version = "2", features = ["linux-static-hidraw"] }
+libc = "0.2"
+
+[profile.release]
+strip = true
+lto = "thin"

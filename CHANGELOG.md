@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to `ak820ctl` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-23
+
+### Added
+
+- Initial Rust CLI for the Ajazz AK820 Pro HID protocol.
+- `info` command listing matching HID interfaces and the selected control
+  collection.
+- `time-sync` command building the TFT clock transaction.
+- `rgb <hex>` command building the static backlight transaction.
+- Global `--dry-run` flag printing raw 65-byte hex feature reports.
+- Clean-room HID protocol specification (`PROTOCOL.md`).
+- udev rule for unprivileged hidraw access (`udev/99-ajazz-ak820-pro.rules`).
+- Unit tests for wire-framing, lighting and clock payload builders.
+
+[0.1.0]: https://github.com/Atom-66/ak820ctl/releases/tag/v0.1.0

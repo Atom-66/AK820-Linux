@@ -1,0 +1,28 @@
+# Build output
+/target/
+
+# Windows binaries / vendor artefacts (never commit)
+*.exe
+*.dll
+*.pdb
+*.sys
+
+# Temporary analysis files
+/tmp/
+/analysis/
+*.pcap
+*.pcapng
+*.log
+*.tmp
+
+# Local secrets / configuration
+.env
+.env.*
+!.env.example
+
+# Editors
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
