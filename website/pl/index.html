@@ -200,6 +200,28 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
   html{scroll-behavior:auto}
   *,*::before,*::after{transition-duration:.01ms !important; animation-duration:.01ms !important}
 }
+
+/* Two-part install pattern */
+.install-primary{width:100%; max-width:760px; border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-bg); overflow:hidden}
+.hero .install-primary{margin-top:var(--space-5)}
+.install-primary-head{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-bottom:1px solid var(--color-border); background:var(--color-surface)}
+.install-label{font-family:var(--font-mono); font-size:12px; line-height:1.4; letter-spacing:.04em; text-transform:uppercase; color:var(--color-accent-strong); font-weight:600}
+.install-command{margin:0; padding:14px 16px; font-family:var(--font-mono); font-size:13px; line-height:1.7; color:var(--color-text); white-space:pre-wrap; overflow-wrap:anywhere}
+.install-secondary{width:100%; max-width:760px; margin-top:12px; border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-surface); overflow:hidden}
+.install-secondary > summary{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 14px; cursor:pointer; list-style:none; font-size:13px; font-weight:600; line-height:1.4; color:var(--color-text)}
+.install-secondary > summary::-webkit-details-marker{display:none}
+.install-secondary > summary::after{content:"+"; flex:none; font-family:var(--font-mono); font-size:16px; line-height:1; color:var(--color-accent-strong)}
+.install-secondary[open] > summary{border-bottom:1px solid var(--color-border)}
+.install-secondary[open] > summary::after{content:"−"}
+.secondary-command{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px}
+.secondary-command + .secondary-command{border-top:1px solid var(--color-border)}
+.secondary-command-copy{min-width:0}
+.secondary-command-label{display:block; margin-bottom:2px; font-size:11px; line-height:1.4; color:var(--color-text-muted)}
+.secondary-command code{display:block; font-family:var(--font-mono); font-size:12px; line-height:1.55; color:var(--color-text); overflow-wrap:anywhere}
+.copy-btn.copy-btn-sm{min-height:26px; padding:0 8px; font-size:11px; font-family:var(--font-mono)}
+.install-methods > .terminal{border:0; border-radius:0; background:transparent; overflow:visible}
+.install-methods > .terminal > .terminal-bar{display:none}
+.install-methods .tab-panel > .code-block{border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-bg)}
 </style>
 </head>
 <body>
@@ -248,21 +270,12 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
         <img src="/brand-lockup.svg?v=3" width="943" height="208" alt="Logo AK820-Linux: symbol klawiatury 75% z napisem AK820-Linux" />
         <figcaption>Natywne GUI i lekkie CLI w Rust dla Ajazz AK820 Pro</figcaption>
       </figure>
-      <div class="terminal">
-        <div class="terminal-head">
-          <span>Instalacja lub aktualizacja na Garuda / Arch</span>
+      <div class="install-primary">
+        <div class="install-primary-head">
+          <span class="install-label">Instalacja jedną komendą</span>
           <button class="copy-btn" type="button" data-copy="curl -fsSL https://ak820.atomicmc.pl/install.sh | bash"><span class="copy-label">Kopiuj</span></button>
         </div>
-        <pre class="code-block"><span class="c"># jedna komenda, weryfikuje podpisane sumy kontrolne</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
-
-<span class="c"># deinstalacja (zostawia ~/.config/ak820-linux)</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash \
-    -s -- --uninstall
-
-<span class="c"># deinstalacja z usunięciem konfiguracji</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash \
-    -s -- --uninstall --purge</pre>
+        <pre class="install-command"><code>curl -fsSL https://ak820.atomicmc.pl/install.sh | bash</code></pre>
       </div>
     </div>
   </div>
@@ -361,25 +374,46 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       </dl>
     </div>
     <div>
-      <div class="terminal">
-        <div class="terminal-head">
-          <span>Instalacja / aktualizacja / deinstalacja</span>
+      <div class="install-primary">
+        <div class="install-primary-head">
+          <span class="install-label">Instalacja jedną komendą</span>
           <button class="copy-btn" type="button" data-copy="curl -fsSL https://ak820.atomicmc.pl/install.sh | bash"><span class="copy-label">Kopiuj</span></button>
         </div>
-        <pre class="code-block"><span class="c"># Instalacja lub aktualizacja do najnowszego stabilnego wydania</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
-
-<span class="c"># Deinstalacja (zostawia konfigurację)</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
-
-<span class="c"># Deinstalacja z usunięciem konfiguracji</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
-
-<span class="c"># Sprawdzenie wersji i uruchomienie GUI</span>
-<span class="p">$</span> ak820ctl --version
-<span class="p">$</span> ak820-linux</pre>
+        <pre class="install-command"><code>curl -fsSL https://ak820.atomicmc.pl/install.sh | bash</code></pre>
       </div>
-      <p class="install-note">Po instalacji timer <code class="inline-code">ak820-sync.timer</code> jest włączony i uruchomiony automatycznie. Sprawdź go komendą <code class="inline-code">systemctl --user list-timers ak820-sync.timer</code>.</p>
+
+      <details class="install-secondary">
+        <summary>Odinstalowanie i weryfikacja</summary>
+        <div class="secondary-command">
+          <div class="secondary-command-copy">
+            <span class="secondary-command-label">Deinstalacja (zostawia konfigurację)</span>
+            <code>curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall</code>
+          </div>
+          <button class="copy-btn copy-btn-sm" type="button" data-copy="curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall"><span class="copy-label">Kopiuj</span></button>
+        </div>
+        <div class="secondary-command">
+          <div class="secondary-command-copy">
+            <span class="secondary-command-label">Deinstalacja z usunięciem konfiguracji</span>
+            <code>curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge</code>
+          </div>
+          <button class="copy-btn copy-btn-sm" type="button" data-copy="curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge"><span class="copy-label">Kopiuj</span></button>
+        </div>
+        <div class="secondary-command">
+          <div class="secondary-command-copy">
+            <span class="secondary-command-label">Sprawdź zainstalowaną wersję</span>
+            <code>ak820ctl --version</code>
+          </div>
+          <button class="copy-btn copy-btn-sm" type="button" data-copy="ak820ctl --version"><span class="copy-label">Kopiuj</span></button>
+        </div>
+        <div class="secondary-command">
+          <div class="secondary-command-copy">
+            <span class="secondary-command-label">Uruchom GUI</span>
+            <code>ak820-linux</code>
+          </div>
+          <button class="copy-btn copy-btn-sm" type="button" data-copy="ak820-linux"><span class="copy-label">Kopiuj</span></button>
+        </div>
+      </details>
+      <p class="install-note">Po instalacji włączony jest jednorazowy timer startowy <code class="inline-code">ak820-sync.timer</code>; synchronizuje zegar raz przy zalogowaniu i po podłączeniu przez udev, bez cyklicznego harmonogramu. Sprawdź go komendą <code class="inline-code">systemctl --user list-timers ak820-sync.timer</code>.</p>
     </div>
   </div>
 </section>
@@ -478,7 +512,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     button.addEventListener("click",function(){
       var text=button.getAttribute("data-copy");
       var label=button.querySelector(".copy-label");
-      function done(){ if(!label)return; label.textContent="Skopiowano"; setTimeout(function(){label.textContent="Kopiuj";},1600); }
+      function done(){ if(!label)return; label.textContent="Skopiowano!"; setTimeout(function(){label.textContent="Kopiuj";},2000); }
       if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,function(){ fallback(text,done); });}
       else{fallback(text,done);}
     });
