@@ -1,11 +1,11 @@
 Package: ak820ctl
-Version: 0.2.1
+Version: 0.2.2
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Atom-66 <wojtekkrawiec66@gmail.com>
 Installed-Size: 8192
-Depends: libc6, libgcc-s1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libgl1, libwayland-client0
+Depends: libc6, libgcc-s1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, libgl1, libwayland-client0
 Recommends: systemd
 Homepage: https://ak820.atomicmc.pl
 Description: Control Ajazz AK820 Pro backlight and TFT clock (CLI + native GUI)

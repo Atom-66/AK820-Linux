@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820ctl
-Version:        0.2.1
+Version:        0.2.2
 Release:        1
 Summary:        Control Ajazz AK820 Pro backlight and TFT clock (CLI + native GUI)
 License:        GPL-3.0-or-later
@@ -13,11 +13,15 @@ AutoReqProv:    no
 Requires:       glibc
 Requires:       systemd-libs
 Requires:       hicolor-icon-theme
-Recommends:     libxkbcommon
-Recommends:     libxkbcommon-x11
-Recommends:     libX11
-Recommends:     libglvnd-glx
-Recommends:     wayland-libs-client
+Requires:       libX11
+Requires:       libXcursor
+Requires:       libXi
+Requires:       libXrandr
+Requires:       libXinerama
+Requires:       libxkbcommon
+Requires:       libxkbcommon-x11
+Requires:       libglvnd-glx
+Requires:       wayland-libs-client
 
 %description
 Linux CLI and lightweight native egui GUI for the Ajazz AK820 Pro keyboard,
@@ -53,6 +57,9 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820ctl/PROTOCOL.md
 
 %changelog
+* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.2-1
+- Declare all X11 cursor/input runtime dependencies so the native GUI starts on minimal installs.
+
 * Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.1-1
 - First published stable release: official one-command installer, signed
   checksums and native Arch/Fedora/Debian packages; RPM ships all icon sizes.

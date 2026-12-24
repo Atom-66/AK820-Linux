@@ -5,6 +5,14 @@ All notable changes to `ak820ctl` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-24
+
+### Fixed
+
+- Declare the full set of X11 runtime libraries (libxcursor, libxi, libxrandr,
+  libxinerama) in the Arch, Debian and Fedora packages so the native GUI starts
+  on minimal installs, not only on full desktop systems.
+
 ## [0.2.1] - 2026-12-24
 
 ### Fixed
