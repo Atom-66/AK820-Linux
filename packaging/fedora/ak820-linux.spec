@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.3.1
+Version:        0.4.0
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -22,6 +22,7 @@ Requires:       libxkbcommon
 Requires:       libxkbcommon-x11
 Requires:       libglvnd-glx
 Requires:       wayland-libs-client
+Requires:       openssl
 Obsoletes:      ak820ctl < 0.3.0
 Conflicts:      ak820ctl < 0.3.0
 
@@ -62,8 +63,13 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/README.md
 /usr/share/doc/ak820-linux/CHANGELOG.md
 /usr/share/doc/ak820-linux/PROTOCOL.md
+/usr/share/doc/ak820-linux/OFL-NotoSansSC.txt
+/usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.4.0-1
+- Rebuild the native GUI in Ajazz style with sidebar, live RGB and TFT
+  previews, keymap/macros, profiles, tray, autostart and verified updates.
 * Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.3.1-1
 - Replace the logo pack with the corrected AK820-Linux assets (horizontal
   wordmark no longer shows the old ak820ctl name) and refresh packaged icons.

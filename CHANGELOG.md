@@ -5,6 +5,62 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- Rebuilt the native egui GUI in the Ajazz AK820 Pro style: graphite dark
+  palette with orange primary accents and a left sidebar with seven vector
+  icons/tabs (`Przegląd`, `Podświetlenie`, `Ekranik TFT`, `Klawisze & Makra`,
+  `Ustawienia`, `Diagnostyka`, `O aplikacji / Aktualizacje`), branded logo kept
+  in its original colours.
+- Dashboard cards for device status, quick actions (time sync, profile,
+  brightness/mode) and the background `ak820-sync.timer` status; technical HID
+  table (with radio selection) and raw systemd states moved to `Diagnostyka`.
+- Live RGB keyboard preview (shared 75% + knob + TFT visual component) that
+  simulates all 20 effects, colour, brightness, speed and direction, including
+  white-balance R/G/B gains, gamma and a raw vs corrected preview switch.
+- Per-key RGB painting on the preview, stored in the profile with a clear
+  "Wymaga potwierdzenia ramki HID" status (`PROTOCOL.md` §7).
+- Keymap editor with Base/Fn layers: target key, Ctrl/Shift/Alt/Super combos,
+  media keys, mouse buttons, disabled action, or macro assignment; all local
+  until remapping frames are captured/verified.
+- Macro manager: create, rename, duplicate, delete, playback modes (once/hold/
+  loop), event sequence editor with key down/up and delays.
+- TFT image/GIF tab with 1:1 128×128 nearest-neighbour preview (1x–4x zoom),
+  Play/Pause and frame counter, Fit/Crop/Stretch, speed/FPS, brightness,
+  contrast and frame-limit controls, estimated RGB565 upload blob size vs the
+  140-frame/256-byte header limits from `PROTOCOL.md` §5. Upload remains
+  disabled pending hardware confirmation of the transfer path.
+- Profiles (`~/.config/ak820-linux/profiles/<name>.json`) with add/switch and
+  JSON/TOML import/export; application settings in
+  `~/.config/ak820-linux/app.json`.
+- `StatusNotifierItem` system tray (ksni): close-to-tray (default ON), left
+  click restore/hide, menu with Open, active profile submenu, Sync time now and
+  Quit; Ctrl+Q quits. `--minimized` starts hidden.
+- XDG autostart management for `~/.config/autostart/ak820-linux.desktop`,
+  with start-minimized option and automatic clock sync on app startup
+  (`sync_clock_on_start`, default ON).
+- Hardware settings UI (TFT menu language English/中文 — bundled Noto Sans SC
+  subset with OFL license, Win lock, sleep/backlight timeouts, polling rate,
+  debounce, TFT clock style); stored locally with pending HID-frame badges.
+- In-app updates tab: background check against GitHub Releases, manual
+  "Sprawdź teraz", release notes, detected install method, verified download
+  and installation (SHA-256SUMS + Ed25519 signature, package managers via
+  pkexec, atomic binary/AppImage replacement, local verified fallback),
+  changelog and restart prompt.
+
+### Fixed
+
+- Replaced the duplicated Dry-run toggle with a single Settings control and
+  removed the missing-glyph `▯` from the HID selection column.
+
+### Changed
+
+- Bumped to 0.4.0 across Cargo, Arch/Debian/Fedora packaging, CI/website
+  version links, docs and release notes. `ak820ctl` CLI and `config.toml`
+  remain backward compatible.
+
 ## [0.3.1] - 2026-12-24
 
 ### Fixed
@@ -141,6 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - udev rule for unprivileged hidraw access (`udev/99-ajazz-ak820-pro.rules`).
 - Unit tests for wire-framing, lighting and clock payload builders.
 
+[0.4.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.3.0
 [0.1.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.1.0

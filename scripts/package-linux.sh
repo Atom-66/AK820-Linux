@@ -34,6 +34,8 @@ install -Dm644 LICENSE "$STAGE/usr/share/licenses/ak820-linux/LICENSE"
 install -Dm644 README.md "$STAGE/usr/share/doc/ak820-linux/README.md"
 install -Dm644 CHANGELOG.md "$STAGE/usr/share/doc/ak820-linux/CHANGELOG.md"
 install -Dm644 PROTOCOL.md "$STAGE/usr/share/doc/ak820-linux/PROTOCOL.md"
+install -Dm644 assets/fonts/OFL-NotoSansSC.txt "$STAGE/usr/share/doc/ak820-linux/OFL-NotoSansSC.txt"
+install -Dm644 assets/fonts/ak820-cjk-subset.otf "$STAGE/usr/share/doc/ak820-linux/ak820-cjk-subset.otf"
 
 # Generic Linux tarball (root directory ak820-linux-<version>/).
 TARBALL="$OUT_DIR/ak820-linux-${VERSION}-x86_64-linux.tar.gz"

@@ -233,9 +233,9 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     <div>
       <span class="eyebrow">Ajazz AK820 Pro · Linux · Rust</span>
       <h1>Lighting, TFT clock and background sync for the AK820 Pro.</h1>
-      <p class="lead">A tiny CLI plus a native egui GUI that share one <code class="inline-code">config.toml</code> profile. No Electron, no resident daemon: udev and a systemd user timer keep the TFT clock in sync while everything else runs only when you open it.</p>
+      <p class="lead">A tiny CLI plus a native Ajazz-styled GUI sharing one <code class="inline-code">config.toml</code> profile: live RGB preview, TFT image/GIF preview, keymaps and macros, profiles, tray, autostart and verified in-app updates. No Electron and no resident daemon: udev and a systemd user timer keep the TFT clock in sync.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Download v0.3.1</a>
+        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Download v0.4.0</a>
         <a class="btn" href="#install">Install in one command</a>
         <a class="btn" href="#download">All packages</a>
       </div>
@@ -273,14 +273,14 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">Features</span>
-      <h2>Everything you need, nothing left running.</h2>
-      <p class="lead">The CLI stays under 1 MB and the GUI is a single native binary that exits completely when the window closes.</p>
+      <h2>Everything you need, no background daemon.</h2>
+      <p class="lead">The CLI stays under 1 MB and the GUI is a single native binary with an Ajazz-style dark sidebar, live previews, tray and verified updates.</p>
     </div>
     <div class="grid-3">
       <article class="card">
         <span class="mono">Native GUI</span>
-        <h3>Five focused tabs</h3>
-        <p>Status with detected HID interfaces and systemd state, RGB effects with colour picker, TFT clock, 75% key layout and settings. Built with egui/eframe in Rust.</p>
+        <h3>Seven focused tabs</h3>
+        <p>Overview dashboard, live RGB preview with white-balance/gamma correction, TFT GIF preview, keymap &amp; macros (Base/Fn), profiles, hardware settings, diagnostics and verified GitHub updates. Built with egui/eframe in Rust.</p>
       </article>
       <article class="card">
         <span class="mono">Shared profile</span>
@@ -304,18 +304,18 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       </article>
       <article class="card">
         <span class="mono">TFT screen</span>
-        <h3>Clock sync now, images pending</h3>
-        <p>Clock synchronization is hardware-verified. Image/GIF upload stays visibly blocked as “protocol verification in progress” so no unverified frames are sent.</p>
+        <h3>TFT clock &amp; live GIF preview</h3>
+        <p>Clock synchronization is hardware-verified. Image/GIF upload shows a 1:1 128×128 preview with Fit/Crop/Stretch, FPS, brightness, contrast and frame limits, and stays visibly disabled until the transfer path is confirmed on hardware.</p>
       </article>
     </div>
     <div class="shots">
       <figure>
-        <img src="shots/lighting.png?v=3" width="1000" height="760" alt="ak820-linux GUI lighting tab with effect selector, colour picker and brightness, speed and direction sliders" loading="lazy" />
-        <figcaption>Lighting tab: effect, HEX/RGB colour, colour mode and sliders — saved to the shared profile.</figcaption>
+        <img src="shots/lighting.png?v=4" width="1260" height="840" alt="AK820-Linux GUI lighting tab with the Ajazz-style sidebar and live RGB keyboard preview" loading="lazy" />
+        <figcaption>Lighting tab: live keyboard preview, effect, colour, brightness/speed/direction and white-balance/gamma correction — saved to the shared profile.</figcaption>
       </figure>
       <figure>
-        <img src="shots/keys.png?v=3" width="1000" height="760" alt="ak820-linux GUI keys tab showing a 75% keyboard layout grid with a CapsLock mapping" loading="lazy" />
-        <figcaption>Keys tab: 75% layout grid (82 keys + knob) and local keymap profile entries.</figcaption>
+        <img src="shots/keys.png?v=4" width="1260" height="840" alt="AK820-Linux GUI keys and macros tab with 75% keyboard layout, Base/Fn layers and macro editor" loading="lazy" />
+        <figcaption>Keys &amp; Macros tab: interactive 75% + knob + TFT layout, Base/Fn layers and macro sequences (local until HID frames are verified).</figcaption>
       </figure>
     </div>
   </div>
@@ -341,8 +341,8 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       </div>
       <div class="sync-step">
         <span class="num">03 · on demand</span>
-        <h3>GUI runs only when open</h3>
-        <p>Launch <code class="inline-code">ak820-linux</code> from the menu or terminal to change lighting or profile. Closing the window ends the process and releases all memory.</p>
+        <h3>GUI runs only when open — or stays in the tray</h3>
+        <p>Launch <code class="inline-code">ak820-linux</code> from the menu or terminal. Closing the window hides it to the system tray by default; quit with tray → Zakończ or Ctrl+Q. Optional autostart and <code class="inline-code">--minimized</code> keep it available after login without a background daemon.</p>
       </div>
     </div>
   </div>
@@ -390,17 +390,17 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     <div class="section-head">
       <span class="eyebrow">Download</span>
       <h2>Direct packages from GitHub Releases.</h2>
-      <p class="lead">Version 0.3.1. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
+      <p class="lead">Version 0.4.0. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
     </div>
     <div class="download-grid">
       <div class="asset-list">
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux_0.3.1_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux_0.4.0_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
       </div>
       <div class="download-aside">
         <div class="card">
@@ -431,11 +431,11 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       </details>
       <details>
         <summary>Why is TFT image upload disabled in the GUI?</summary>
-        <p>The image/GIF upload path from <code class="inline-code">PROTOCOL.md</code> §5 has not been confirmed on hardware yet. The GUI previews an image and stores its path for convenience, but refuses to send unverified frames.</p>
+        <p>The image/GIF upload path from <code class="inline-code">PROTOCOL.md</code> §5 has not been confirmed on hardware yet. The GUI renders an animated 1:1 preview with Fit/Crop/Stretch, zoom and timing controls, and refuses to send unverified frames.</p>
       </details>
       <details>
         <summary>Can I remap keys from the GUI?</summary>
-        <p>The 75% key grid shows profile entries and lets you edit them locally. The vendor remapping opcodes are not documented and verified yet, so nothing is sent to the keyboard.</p>
+        <p>The Base/Fn keymap and macro editors let you assign keys, modifiers, media/mouse actions or macros in the local profile. The vendor remapping opcodes are not documented and verified yet, so nothing is sent to the keyboard.</p>
       </details>
       <details>
         <summary>What does the installer verify?</summary>
@@ -452,7 +452,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 
 <footer>
   <div class="wrap footer-row">
-    <span>AK820-Linux 0.3.1 · GPL-3.0-or-later · clean-room Rust implementation</span>
+    <span>AK820-Linux 0.4.0 · GPL-3.0-or-later · clean-room Rust implementation</span>
     <div class="footer-links">
       <a href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
       <a href="https://github.com/Atom-66/AK820-Linux/releases" rel="noopener">Releases</a>

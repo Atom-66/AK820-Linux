@@ -260,3 +260,23 @@ The vendor lighting page can stage per-key colour blocks:
 
 Per-key coordinates, keymap and macro layouts are outside the scope of this
 CLI and are intentionally not specified here.
+
+## 8. Pending HID frames (capture list)
+
+The GUI exposes complete local models plus "Wymaga potwierdzenia ramki HID"
+badges for features whose exact frames are not yet confirmed here. Capture
+them with Wireshark/usbmon from the vendor application before sending:
+
+| Feature | Known hint | Missing details |
+|---------|-----------|-----------------|
+| TFT image/GIF upload | `0x72` + 4097-byte output reports on `0xFF68` (§5) | confirm on hardware, chunk/commit timing and chunk ordering across 4097-byte writes |
+| Key remap upload (Base/Fn) | opcodes `0x11`, `0x23`, `0x27` observed | payload layout, layer flag, key codes, save sequence |
+| Macro storage/upload | none observed | opcodes, record format, playback mode encoding, slot addressing |
+| Per-key RGB blocks | `0x19` begin, `0x15` data, `0x02` commit, `0xF0` save (§7) | per-key coordinates/order and block size/payload |
+| TFT menu language | none observed | opcode/payload for English / 中文 |
+| Win lock, sleep/backlight timeouts, polling rate, debounce | `0x17`/`0x00` settings probes noted | query/response frames and write payloads |
+| TFT clock style / menu selection | none observed | opcode/payload and persistence flag |
+
+All unknown frame bytes are intentionally not guessed; the GUI stores those
+settings locally in `~/.config/ak820-linux/app.json` or profile JSON until
+confirmed.

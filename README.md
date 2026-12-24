@@ -19,9 +19,11 @@ Small Linux native GUI **and** lightweight CLI for the **Ajazz AK820 Pro**
 (Sonix, `0C45:8009` / `0C45:800A` / dongle `0C45:FDFD`). It talks to the
 keyboard's vendor HID feature reports and provides:
 
-* `ak820-linux` — native egui/eframe GUI (`--features gui`), launched on
-  demand and exiting completely when the window is closed. It shares
-  protocol and config code with the CLI.
+* `ak820-linux` — native egui/eframe GUI (`--features gui`) in the style of
+  the official Ajazz software: dark graphite palette with orange accent, left
+  sidebar, dashboard cards, live RGB keyboard preview, TFT image/GIF 1:1
+  preview, keymap/macro editor, profiles, system tray, autostart and verified
+  in-app updates. Shares protocol and config code with the CLI.
 * `ak820ctl` — tiny CLI (no GUI dependencies):
   * `info` — list detected AK820 Pro HID interfaces and the selected control
     collection,
@@ -201,6 +203,15 @@ last_image = ""           # remembered GUI image/GIF path (upload pending)
 Invalid values are rejected with a field-by-field error; the GUI also shows
 a preview of the serialized TOML.
 
+GUI-only data lives next to it under `~/.config/ak820-linux/`:
+
+* `app.json` — tray/autostart/update preferences, local hardware settings
+  pending HID confirmation, RGB preview correction and the active profile name,
+* `profiles/<name>.json` — the active profile's full editable data: shared
+  `config.toml` fields plus keymaps (Base/Fn), macros, per-key colours and TFT
+  clock style. The active profile is mirrored into `config.toml` so `ak820ctl`
+  and systemd keep working.
+
 ## CLI usage
 
 Always preview the frames first:
@@ -249,28 +260,79 @@ The `*` marks the control interface that will receive feature reports.
 Start it from the application menu or terminal:
 
 ```sh
-ak820-linux
+ak820-linux            # normal window
+ak820-linux --minimized  # start hidden in the system tray
 ```
 
-Closing the window ends the process and frees all memory; there is no tray
-icon or background daemon. Tabs:
+The UI follows the official Ajazz AK820 Pro application: dark graphite
+surfaces (`#121214` / `#1e1e22` / `#242429`), orange primary accents
+(`#ff7a00`), green/red status colours and the original-colour logo. A left
+sidebar switches between seven tabs:
 
-* **Status** — detected HID interfaces (VID:PID, interface, usage page),
-  "Synchronizuj czas teraz", `systemd --user` timer/service state and the
-  global **Dry-run** switch,
-* **Podświetlenie** — effect selector (0..=19 from `rgb-keyboard.xml`),
-  colour picker/HEX field, colour mode, brightness/speed/direction sliders,
-  "Zastosuj i zapisz",
-* **Ekranik TFT** — clock slot and sync, image/GIF path with first-frame
-  preview; upload is intentionally disabled with the status
-  "W trakcie weryfikacji protokołu" because the screen transfer path is not
-  yet hardware-verified (no unknown frames are sent),
-* **Klawisze** — 75% layout grid (82 keys + knob) showing profile mappings;
-  editing saves to the local profile only until the remapping protocol is
-  documented and verified,
-* **Ustawienia** — enable/disable `ak820-sync.timer` via
-  `systemctl --user`, config path, "Zastosuj profil przy starcie", TOML
-  preview.
+* **Przegląd** — device card (`Ajazz AK820 Pro`, connection status, active
+  profile, TFT slot), quick actions (sync clock, profile, brightness/mode)
+  and the `ak820-sync.timer` status pill; technical tables live in
+  Diagnostics,
+* **Podświetlenie** — live visual keyboard preview (75% + knob + TFT tile)
+  reacting to effect (all 20 modes), colour picker/HEX, colour mode,
+  brightness, speed and direction, with optional R/G/B white-balance gain and
+  gamma correction (raw vs corrected switch). Per-key painting on the preview
+  is stored locally under the "Wymaga potwierdzenia ramki HID" badge,
+* **Ekranik TFT** — 1:1 128×128 preview of an image or animated GIF (nearest
+  neighbour zoom 1x–4x), Play/Pause with frame counter, Fit/Crop/Stretch,
+  FPS/speed, brightness, contrast and frame limit; shows estimated RGB565
+  upload blob size vs the 140-frame/256-byte header limits from `PROTOCOL.md`
+  §5. **Wgraj na ekranik** stays disabled until the screen transfer is
+  confirmed on hardware; clock slot sync and local clock style selection are
+  available now,
+* **Klawisze & Makra** — interactive 75% layout with Base/Fn layers; assign a
+  key, Ctrl/Shift/Alt/Super combination, media key, mouse button, disabled
+  action or macro; manage macros (create/rename/duplicate/delete, playback
+  mode once/hold/loop, key down/up events with delays). Stored in the local
+  profile JSON until remapping/macro HID frames are confirmed,
+* **Ustawienia** — profiles (add/switch, JSON/TOML import/export), autostart
+  (`~/.config/autostart/ak820-linux.desktop`, optional `--minimized`),
+  close-to-tray, automatic TFT clock sync on app startup, local hardware
+  settings (TFT menu language English/中文, Win lock, sleep/backlight timeouts,
+  polling rate, debounce, factory reset) with pending HID badges, single
+  Dry-run toggle and TOML preview,
+* **Diagnostyka** — HID interface table `/dev/hidraw*` with standard radio
+  selection, raw `systemd --user` timer/service status, enable/disable timer
+  and dry-run frame dump,
+* **O aplikacji / Aktualizacje** — version/about and GitHub Releases updates:
+  optional background check, "Sprawdź teraz", changelog, detected install
+  method, **Aktualizuj** (SHA-256 + Ed25519 `SHA256SUMS.sig` verification,
+  native package via `pkexec` / atomic binary or AppImage replacement / local
+  verified fallback) and restart prompt.
+
+System tray (StatusNotifierItem via `ksni`): closing the window hides it to
+the tray by default (`close_to_tray`); left click restores/hides, right click
+opens **Otwórz AK820-Linux**, **Aktywny profil** submenu, **Synchronizuj czas
+teraz** and **Zakończ**. `Ctrl+Q` or tray **Zakończ** really exits. When no
+tray/DBus is available the app still runs normally.
+
+`sync_clock_on_start` (default ON) sends the current time to the keyboard right
+after the GUI starts. Autostart is managed in Settings; `--minimized` starts
+the app in the tray. Runtime update signature verification uses the `openssl`
+command.
+
+## Pending HID frames to capture
+
+The following features have complete local UI/data models but do not send
+guessed bytes — they are marked **Wymaga potwierdzenia ramki HID**:
+
+* TFT image/GIF upload path (`0x72` + 4097-byte output reports on `0xFF68`,
+  `PROTOCOL.md` §5) — verify on hardware before enabling **Wgraj na ekranik**,
+* key remapping upload (`0x11`, `0x23`, `0x27`) and Base/Fn layer encoding,
+* macro storage/upload frames and playback-mode encoding,
+* per-key RGB block layout/coordinates (`0x19`, `0x15`, §7),
+* device settings: TFT menu language, Win lock, sleep/backlight timeouts,
+  polling rate, debounce (`0x17`/`0x00` probes/response formats),
+* TFT clock style/menu selection frame.
+
+Capture candidates with Wireshark/usbmon while changing each option in the
+vendor Windows application, then document the exact frames in `PROTOCOL.md`
+before wiring them up.
 
 ## Notes
 
@@ -280,13 +342,17 @@ icon or background daemon. Tabs:
   `GET_FEATURE` read-back handshake — without it the keyboard accepts the
   write but ignores the command.
 * The clock payload uses local time; weekday is `0 = Sunday`.
-* TFT image upload format is described in `PROTOCOL.md` §5 but not enabled
-  in CLI or GUI yet (pending hardware verification).
-* Keymap upload opcodes (`0x11`, `0x23`, `0x27`) are not documented in
-  `PROTOCOL.md`; the GUI key grid is profile-only.
+* TFT image upload format is described in `PROTOCOL.md` §5; the GUI previews
+  and validates the blob size but does not send it yet.
+* Keymap and macro upload opcodes are not documented in `PROTOCOL.md`; edits
+  are profile-only until verified.
+* The GUI bundles a tiny Noto Sans SC subset
+  (`assets/fonts/ak820-cjk-subset.otf`, SIL OFL 1.1, license alongside) so
+  the `中文` menu-language option renders without system CJK fonts.
 * If `cargo build` cannot find `libudev`, install the development package
   listed above.
 
 ## License
 
-GPL-3.0-or-later — see [LICENSE](LICENSE).
+GPL-3.0-or-later — see [LICENSE](LICENSE). Bundled Noto Sans SC subset is
+licensed under SIL OFL 1.1 (`assets/fonts/OFL-NotoSansSC.txt`).

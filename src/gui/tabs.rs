@@ -566,6 +566,14 @@ impl GuiApp {
             "Podgląd obrazu/GIF-a 1:1 (128×128) z animacją, dopasowaniem i szacowanym rozmiarem.",
         );
         let ctx = ui.ctx().clone();
+        if self.tft.source.is_none()
+            && self.tft.error.is_none()
+            && !self.tft.path_input.trim().is_empty()
+            && std::path::Path::new(self.tft.path_input.trim()).is_file()
+        {
+            let path = self.tft.path_input.clone();
+            self.tft.load(&path, &ctx);
+        }
         let mut load_clicked = false;
         let mut clear_clicked = false;
         card(ui, |ui| {
@@ -783,14 +791,14 @@ impl GuiApp {
             self.tft.load(&path, &ctx);
             if self.tft.error.is_none() {
                 self.profile.config.tft.last_image = path;
-                self.save_config_only();
+                self.save_profile("Zapisano ścieżkę TFT");
                 self.set_status("Wczytano obraz/GIF do podglądu TFT.");
             }
         }
         if clear_clicked {
             self.tft = super::TftState::default();
             self.profile.config.tft.last_image.clear();
-            self.save_config_only();
+            self.save_profile("Wyczyszczono ścieżkę TFT");
             self.set_status("Wyczyszczono obraz TFT.");
         }
 

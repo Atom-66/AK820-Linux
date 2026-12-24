@@ -333,6 +333,7 @@ pub struct GuiApp {
     pub update: UpdateState,
     pub tray: TrayHandle,
     pub hidden: bool,
+    pub hide_on_first_frame: bool,
     pub quitting: bool,
     // Keymap editor
     pub layer: Layer,
@@ -443,6 +444,7 @@ impl GuiApp {
             update: UpdateState::new(),
             tray,
             hidden: start_hidden,
+            hide_on_first_frame: start_hidden,
             quitting: false,
             layer: Layer::Base,
             selected_key: None,
@@ -1002,7 +1004,7 @@ impl GuiApp {
                     self.update.status = if check.newer {
                         format!("Dostępna nowa wersja: {}", check.latest)
                     } else {
-                        "Masz najnowszą wersję.".to_owned()
+                        "Sprawdzono aktualizacje.".to_owned()
                     };
                     self.update.check = Some(check);
                 }
@@ -1192,6 +1194,11 @@ fn expand_path(input: &str) -> PathBuf {
 
 impl eframe::App for GuiApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.hide_on_first_frame {
+            self.hide_on_first_frame = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden = true;
+        }
         self.poll_tray(ctx);
         self.poll_updates(ctx);
         self.handle_close_request(ctx);
@@ -1202,6 +1209,11 @@ impl eframe::App for GuiApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.hide_on_first_frame {
+            self.hide_on_first_frame = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden = true;
+        }
         self.poll_tray(&ctx);
         self.poll_updates(&ctx);
         self.handle_close_request(&ctx);

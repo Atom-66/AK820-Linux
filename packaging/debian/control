@@ -1,11 +1,11 @@
 Package: ak820-linux
-Version: 0.3.1
+Version: 0.4.0
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Atom-66 <wojtekkrawiec66@gmail.com>
 Installed-Size: 8192
-Depends: libc6, libgcc-s1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, libgl1, libwayland-client0
+Depends: libc6, libgcc-s1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, libgl1, libwayland-client0, openssl
 Recommends: systemd
 Conflicts: ak820ctl (<< 0.3.0)
 Replaces: ak820ctl (<< 0.3.0)
