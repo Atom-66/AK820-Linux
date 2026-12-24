@@ -38,13 +38,25 @@ The binary is `target/release/ak820ctl`.
 
 ```sh
 sudo install -m 0644 udev/99-ajazz-ak820-pro.rules /etc/udev/rules.d/
-sudo udevadm control --reload
-sudo udevadm trigger --subsystem-match=hidraw
+sudo udevadm control --reload-rules
+sudo udevadm trigger --action=change --subsystem-match=hidraw
 ```
 
 Replug the keyboard (or wake the 2.4 GHz dongle). Rule matches `hidraw`
 nodes for `0c45:8009`, `0c45:800a` and `0c45:fdfd` and grants access to the
-logged-in user through `TAG+="uaccess"`.
+logged-in user through logind's `uaccess` ACL. The builtin is invoked
+explicitly because `99-*` rules run after `73-seat-late.rules`, which
+normally applies `TAG+="uaccess"`.
+
+If access is still denied (for example over SSH without a logind seat), use
+the temporary fallback until the next replug:
+
+```sh
+sudo setfacl -m "u:$USER:rw" /dev/hidraw9
+```
+
+or install the rule as `/etc/udev/rules.d/70-ajazz-ak820-pro.rules` so the
+standard seat rules apply the tag. Check with `getfacl /dev/hidraw9`.
 
 ## Usage
 

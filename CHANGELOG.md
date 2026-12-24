@@ -5,6 +5,15 @@ All notable changes to `ak820ctl` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-24
+
+### Fixed
+
+- udev rule now invokes the `uaccess` builtin explicitly: `99-*.rules` run
+  after `73-seat-late.rules`, so `TAG+="uaccess"` alone never applied the
+  logind ACL and `/dev/hidraw9` stayed root-only. README documents the
+  reload/trigger commands and an ACL fallback.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added
