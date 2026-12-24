@@ -1,0 +1,19 @@
+# Maintainer: Atom-66 <wojtekkrawiec66@gmail.com>
+# Binary package assembled from the verified release tarball built in CI.
+pkgname=ak820ctl
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Control Ajazz AK820 Pro backlight and TFT clock (CLI + native GUI, udev/systemd sync)"
+arch=('x86_64')
+url="https://ak820.atomicmc.pl"
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs' 'systemd-libs' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libglvnd' 'wayland' 'hicolor-icon-theme')
+provides=('ak820ctl-gui')
+conflicts=('ak820ctl-git')
+options=('!strip')
+source=("ak820ctl-${pkgver}-x86_64-linux.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cp -a "${srcdir}/ak820ctl-${pkgver}/usr" "${pkgdir}/"
+}

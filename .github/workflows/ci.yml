@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-test:
+    name: Build & test (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libudev-dev \
+            xvfb libgl1-mesa-dri libgl1 libxkbcommon-x11-0 \
+            desktop-file-utils rpm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --features gui -- -D warnings
+
+      - name: Unit tests (CLI)
+        run: cargo test
+
+      - name: Unit tests (with GUI feature enabled)
+        run: cargo test --features gui
+
+      - name: Build release CLI
+        run: cargo build --release
+
+      - name: Build release GUI
+        run: cargo build --release --features gui
+
+      - name: Verify binaries
+        run: |
+          ./target/release/ak820ctl --version
+          ./target/release/ak820ctl-gui --version
+          file target/release/ak820ctl target/release/ak820ctl-gui
+
+      - name: GUI smoke test (headless Xvfb)
+        run: |
+          set +e
+          timeout 5 xvfb-run -a -s "-screen 0 1100x820x24" ./target/release/ak820ctl-gui > /tmp/ak820-gui.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/ak820-gui.log
+          test "$rc" -eq 124
+
+      - name: Validate installer and website
+        run: |
+          set -euo pipefail
+          bash -n install.sh
+          ./install.sh --help >/dev/null
+          cmp install.sh website/install.sh
+          python3 website/check.py
+          python3 -m py_compile website/check.py
+
+      - name: Validate packaging metadata
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          test -n "$VERSION"
+          grep -qx "pkgver=${VERSION}" packaging/arch/PKGBUILD
+          grep -qx "Version:        ${VERSION}" packaging/fedora/ak820ctl.spec
+          grep -qx "Version: ${VERSION}" packaging/debian/control
+          grep -q "^## \[${VERSION}\]" CHANGELOG.md
+          grep -q "ak820ctl ${VERSION}" website/index.html
+          grep -q "ak820ctl ${VERSION}" website/pl/index.html
+          grep -q "releases/download/v${VERSION}/" website/index.html
+          grep -q "releases/download/v${VERSION}/" website/pl/index.html
+          echo "Version ${VERSION} consistent across sources"

@@ -12,18 +12,56 @@ keyboard's vendor HID feature reports and provides:
   * `apply` — apply the saved profile (`~/.config/ak820ctl/config.toml`),
     falling back to time sync only when no profile exists,
   * `--dry-run` — print the raw 65-byte hex frames without touching the device.
-* `ak820ctl-gui` — optional egui/eframe native frontend (build with
-  `--features gui`), launched on demand and exiting completely when the window
-  is closed. It shares protocol and config code with the CLI.
+* `ak820ctl-gui` — optional egui/eframe native frontend (`--features gui`),
+  launched on demand and exiting completely when the window is closed. It
+  shares protocol and config code with the CLI.
 * `systemd/ak820-sync.{service,timer}` — oneshot user units, no background
   daemon: run at login, hourly, and on keyboard plug-in via udev.
 
-The protocol is documented in [PROTOCOL.md](PROTOCOL.md). The frames were
-reconstructed from static analysis of the vendor Windows installer; no
-vendor binaries or assets are part of this repository. Verified on a wired
-Ajazz AK820 Pro (`0C45:8009`, usage page `0xFF13`): `time-sync` and static
-`rgb` work on a real keyboard. Use `--dry-run` first on other firmware
-revisions.
+Website: <https://ak820.atomicmc.pl> · Protocol:
+[PROTOCOL.md](PROTOCOL.md). Frames were reconstructed from static analysis of
+the vendor Windows installer; no vendor binaries or assets are part of this
+repository. Verified on a wired Ajazz AK820 Pro (`0C45:8009`, usage page
+`0xFF13`): `time-sync` and static `rgb` work on a real keyboard. Use
+`--dry-run` first on other firmware revisions.
+
+## Install (one command)
+
+The official installer is served at <https://ak820.atomicmc.pl/install.sh>:
+
+```sh
+curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
+```
+
+It resolves the latest stable GitHub Release, verifies the Ed25519 signature
+over `SHA256SUMS` with the embedded public key and the SHA-256 of your
+distro's package, then installs the native package:
+
+* Arch / Garuda / CachyOS / EndeavourOS / Manjaro — `.pkg.tar.zst` via `pacman`,
+* Fedora — `.rpm` via `dnf`,
+* Debian / Ubuntu — `.deb` via `apt`.
+
+The package installs `/usr/bin/ak820ctl`, `/usr/bin/ak820ctl-gui`, the udev
+rule, the systemd user units, the desktop entry and icons. The installer then
+enables and starts `ak820-sync.timer` for your user, reloads udev and verifies
+the installed versions. Re-running the same command updates safely and keeps
+`~/.config/ak820ctl`.
+
+```sh
+# Uninstall (keeps ~/.config/ak820ctl)
+curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
+
+# Uninstall and remove ~/.config/ak820ctl
+curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
+```
+
+Read the script first if you prefer: `curl -fsSL
+https://ak820.atomicmc.pl/install.sh | less` or [install.sh](install.sh).
+Manual packages are attached to every stable
+[GitHub Release](https://github.com/Atom-66/ak820ctl/releases):
+`ak820ctl-<ver>-1-x86_64.pkg.tar.zst`, `ak820ctl_<ver>_amd64.deb`,
+`ak820ctl-<ver>-1.x86_64.rpm`, `ak820ctl-<ver>-x86_64-linux.tar.gz`,
+`ak820ctl-<ver>-src.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sig`.
 
 ## Build and test
 
@@ -51,7 +89,16 @@ Binaries: `target/release/ak820ctl` and, with `--features gui`,
 `target/release/ak820ctl-gui`. The release profile uses
 `opt-level = "s"`, `lto = true`, `codegen-units = 1` and `strip = true`.
 
-## udev rule (no sudo for daily use)
+For a developer build run `cargo run -- ...` or `cargo run --features gui
+--bin ak820ctl-gui`. Package assets can be assembled locally with
+`scripts/package-linux.sh <version> <out-dir>`; distro recipes live in
+`packaging/arch/PKGBUILD`, `packaging/fedora/ak820ctl.spec` and
+`packaging/debian/control`.
+
+## udev rule and access without sudo
+
+The package installs `99-ajazz-ak820-pro.rules` into
+`/usr/lib/udev/rules.d/`. To install it manually from this repository:
 
 ```sh
 sudo install -m 0644 udev/99-ajazz-ak820-pro.rules /etc/udev/rules.d/
@@ -59,16 +106,16 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --action=change --subsystem-match=hidraw
 ```
 
-Replug the keyboard (or wake the 2.4 GHz dongle). Rule matches `hidraw`
+Replug the keyboard (or wake the 2.4 GHz dongle). The rule matches `hidraw`
 nodes for `0c45:8009`, `0c45:800a` and `0c45:fdfd` and grants access to the
 logged-in user through logind's `uaccess` ACL. The builtin is invoked
 explicitly because `99-*` rules run after `73-seat-late.rules`, which
 normally applies `TAG+="uaccess"`.
 
-The rule also asks the user systemd manager to start
-`ak820-sync.service` when the keyboard is connected
-(`TAG+="systemd"`, `ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"`), so the
-TFT clock is refreshed right after plugging in without any resident process.
+The rule also asks the user systemd manager to start `ak820-sync.service`
+when the keyboard is connected (`TAG+="systemd"`,
+`ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"`), so the TFT clock is
+refreshed right after plugging in without any resident process.
 
 If access is still denied (for example over SSH without a logind seat), use
 the temporary fallback until the next replug:
@@ -82,31 +129,27 @@ standard seat rules apply the tag. Check with `getfacl /dev/hidraw9`.
 
 ## Low-resource background sync (`systemd --user`)
 
-The timer is transient: systemd starts a `Type=oneshot` service and no
-process stays in memory between runs.
+The installer enables the timer automatically. The timer is transient:
+systemd starts a `Type=oneshot` service and no process stays in memory
+between runs.
 
 ```sh
-# Install binaries and user units
-mkdir -p ~/.local/bin ~/.config/systemd/user
-install -m 0755 target/release/ak820ctl ~/.local/bin/ak820ctl
-install -m 0644 systemd/ak820-sync.service systemd/ak820-sync.timer \
-  ~/.config/systemd/user/
-# Optional GUI binary
-install -m 0755 target/release/ak820ctl-gui ~/.local/bin/ak820ctl-gui
-
-# Enable and start the timer now (also starts it at login)
-systemctl --user daemon-reload
-systemctl --user enable --now ak820-sync.timer
-
-# Inspect
 systemctl --user list-timers ak820-sync.timer
 systemctl --user status ak820-sync.timer
 journalctl --user -u ak820-sync.service -n 20
 ```
 
+Manual enable (if units were installed into `~/.config/systemd/user/`):
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now ak820-sync.timer
+```
+
 Timer schedule: `OnStartupSec=5s` (5 s after the timer starts at login),
 `OnUnitActiveSec=1h` (hourly to counter TFT clock drift after suspend/resume),
-`Persistent=true`.
+`Persistent=true`. The packaged service runs `/usr/bin/ak820ctl apply`, and
+the package ships a user preset enabling the timer.
 
 ## Profile (`~/.config/ak820ctl/config.toml`)
 
@@ -135,7 +178,7 @@ last_image = ""           # remembered GUI image/GIF path (upload pending)
 Invalid values are rejected with a field-by-field error; the GUI also shows
 a preview of the serialized TOML.
 
-## Usage
+## CLI usage
 
 Always preview the frames first:
 
@@ -180,14 +223,14 @@ The `*` marks the control interface that will receive feature reports.
 
 ## Native GUI (`ak820ctl-gui`)
 
-Launch it only when you want to change something:
+Start it from the application menu or terminal:
 
 ```sh
 ak820ctl-gui
 ```
 
-Closing the window ends the process and frees all memory; there is no
-tray icon or background daemon. Tabs:
+Closing the window ends the process and frees all memory; there is no tray
+icon or background daemon. Tabs:
 
 * **Status** — detected HID interfaces (VID:PID, interface, usage page),
   "Synchronizuj czas teraz", `systemd --user` timer/service state and the

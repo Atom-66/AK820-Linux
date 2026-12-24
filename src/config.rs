@@ -342,8 +342,10 @@ CapsLock = "Esc"
     #[test]
     fn save_and_load_round_trip() {
         let path = temp_path("save");
-        let mut config = Config::default();
-        config.rgb_color = "#00ff80".to_owned();
+        let mut config = Config {
+            rgb_color: "#00ff80".to_owned(),
+            ..Config::default()
+        };
         config.tft.last_image = "/home/user/wave.gif".to_owned();
         config
             .keymaps

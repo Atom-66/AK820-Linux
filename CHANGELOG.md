@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Official one-command installer at `https://ak820.atomicmc.pl/install.sh`
+  with Ed25519-signed `SHA256SUMS`, SHA-256 verification, native Arch
+  `.pkg.tar.zst`, Fedora `.rpm` and Debian `.deb` packages, generic Linux
+  tarball, `--uninstall` / `--purge`, idempotent upgrades and preserved user
+  configuration. GitHub Actions CI + tag-triggered Release workflow publish
+  all assets automatically; static bilingual website with one-command copy
+  button and manual package links.
 - Shared profile file `~/.config/ak820ctl/config.toml` (`time_sync`,
   `rgb_mode`, `rgb_color`, `rgb_color_mode`, `brightness`, `speed`,
   `direction`, `[tft]` slot/last image, local `[keymaps]`) with validation
@@ -25,7 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   when the window is closed.
 - `systemd/ak820-sync.service` (`Type=oneshot`) and
   `systemd/ak820-sync.timer` (`OnStartupSec=5s`, `OnUnitActiveSec=1h`,
-  `Persistent=true`) for zero-daemon background sync.
+  `Persistent=true`) for zero-daemon background sync; the packaged service
+  runs `/usr/bin/ak820ctl apply`, and the package also ships a user preset
+  enabling the timer.
 - udev rule now also emits `TAG+="systemd"` and
   `ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"` to sync on keyboard
   plug-in.

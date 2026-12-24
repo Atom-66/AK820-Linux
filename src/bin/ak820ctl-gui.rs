@@ -900,10 +900,9 @@ impl GuiApp {
                 )
                 .on_hover_text("Zapisuje profil i włącza ak820-sync.timer")
                 .clicked()
+                && self.save_config()
             {
-                if self.save_config() {
-                    self.enable_timer();
-                }
+                self.enable_timer();
             }
             if ui.button("Zastosuj teraz").clicked() {
                 self.apply_profile();
@@ -1001,6 +1000,21 @@ impl eframe::App for GuiApp {
 }
 
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--version" || arg == "-V") {
+        println!("ak820ctl-gui {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!(
+            "ak820ctl-gui {}\n\n\
+             Native GUI for the Ajazz AK820 Pro (backlight, TFT clock, profile, systemd sync).\n\
+             Usage: ak820ctl-gui [--version] [--help]\n\
+             Profile: ~/.config/ak820ctl/config.toml (override with AK820CTL_CONFIG).",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("AK820 Pro — ak820ctl")

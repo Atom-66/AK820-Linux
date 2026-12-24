@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ak820ctl — Ajazz AK820 Pro control for Linux</title>
+<meta name="description" content="Linux CLI and lightweight native GUI for the Ajazz AK820 Pro: RGB lighting, TFT clock, shared config.toml profile and event-driven udev/systemd sync without a background daemon." />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#101214" />
+<link rel="canonical" href="https://ak820.atomicmc.pl/" />
+<link rel="alternate" hreflang="en" href="https://ak820.atomicmc.pl/" />
+<link rel="alternate" hreflang="pl" href="https://ak820.atomicmc.pl/pl/" />
+<link rel="alternate" hreflang="x-default" href="https://ak820.atomicmc.pl/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="ak820ctl" />
+<meta property="og:title" content="ak820ctl — Ajazz AK820 Pro control for Linux" />
+<meta property="og:description" content="RGB lighting, TFT clock, shared config profile and zero-daemon udev/systemd sync for the Ajazz AK820 Pro. Native Rust CLI + GUI." />
+<meta property="og:url" content="https://ak820.atomicmc.pl/" />
+<meta property="og:locale" content="en_US" />
+<meta property="og:locale:alternate" content="pl_PL" />
+<meta property="og:image" content="https://ak820.atomicmc.pl/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="ak820ctl — Ajazz AK820 Pro control for Linux" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="ak820ctl — Ajazz AK820 Pro control for Linux" />
+<meta name="twitter:description" content="RGB lighting, TFT clock, shared config profile and zero-daemon udev/systemd sync for the Ajazz AK820 Pro." />
+<meta name="twitter:image" content="https://ak820.atomicmc.pl/og-image.png" />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<link rel="icon" type="image/png" sizes="16x16" href="icon-16.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png" />
+<link rel="icon" type="image/png" sizes="48x48" href="icon-48.png" />
+<link rel="icon" href="favicon.ico" sizes="any" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+<script>document.documentElement.classList.add("js");</script>
+<style>
+@font-face{
+  font-family:"Inter"; font-style:normal; font-weight:100 900; font-display:swap;
+  src:url("fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face{
+  font-family:"Inter"; font-style:normal; font-weight:100 900; font-display:swap;
+  src:url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face{
+  font-family:"JetBrains Mono"; font-style:normal; font-weight:100 800; font-display:swap;
+  src:url("fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face{
+  font-family:"JetBrains Mono"; font-style:normal; font-weight:100 800; font-display:swap;
+  src:url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+:root{
+  --color-bg:#101214;
+  --color-surface:#181B1E;
+  --color-surface-hover:#22262A;
+  --color-border:#30363C;
+  --color-border-strong:#5F6C79;
+  --color-text:#E8EAED;
+  --color-text-muted:#9BA3AC;
+  --color-accent:#E8871E;
+  --color-accent-strong:#F2B06A;
+  --color-on-accent:#1A1206;
+  --color-success:#7FC49A;
+  --color-warning:#E4B45F;
+  --color-danger:#E58585;
+  --font-sans:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --radius-sm:4px;
+  --radius-button:6px;
+  --radius-card:8px;
+  --radius-lg:12px;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px;
+  --space-6:32px; --space-7:48px; --space-8:64px; --space-9:96px;
+  --container-width:1280px;
+  --header-height:64px;
+  --transition-fast:120ms;
+  --transition-normal:180ms;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth; scroll-padding-top:calc(var(--header-height) + 16px)}
+body{margin:0;background:var(--color-bg);color:var(--color-text);font-family:var(--font-sans);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+img{max-width:100%;height:auto;display:block}
+a{color:var(--color-accent-strong);text-underline-offset:3px}
+a:hover{color:var(--color-text)}
+:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+.skip{position:absolute;left:-9999px;top:0;padding:8px 12px;background:var(--color-accent);color:var(--color-on-accent);z-index:100}
+.skip:focus{left:12px;top:12px}
+.wrap{max-width:var(--container-width);margin:0 auto;padding:0 24px}
+.site-header{position:sticky;top:0;z-index:20;height:var(--header-height);background:var(--color-bg);border-bottom:1px solid var(--color-border)}
+.bar{max-width:var(--container-width);margin:0 auto;padding:0 24px;height:100%;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--color-text);font-weight:700;font-size:16px;text-decoration:none}
+.brand img{height:32px;width:32px}
+.nav{display:flex;align-items:center;gap:6px}
+.nav a{padding:8px 10px;color:var(--color-text-muted);text-decoration:none;font-size:14px;border-radius:var(--radius-button)}
+.nav a:hover{background:var(--color-surface-hover);color:var(--color-text)}
+.nav a.nav-cta{border:1px solid var(--color-border-strong);color:var(--color-text)}
+.menu-btn{display:none;align-items:center;justify-content:center;width:40px;height:40px;border:1px solid var(--color-border-strong);border-radius:var(--radius-button);background:var(--color-surface);color:var(--color-text);font-size:18px;cursor:pointer}
+.lang-switch{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--color-border);border-radius:var(--radius-button);background:var(--color-surface)}
+.lang-switch a{padding:5px 8px;font-family:var(--font-mono);font-size:12px;font-weight:600;text-decoration:none;color:var(--color-text-muted);border-radius:var(--radius-sm)}
+.lang-switch a[aria-current="true"]{background:var(--color-surface-hover);color:var(--color-accent-strong)}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--color-border);background:var(--color-surface);font-family:var(--font-mono);font-size:12px;line-height:1.4;letter-spacing:.07em;text-transform:uppercase;color:var(--color-accent-strong);font-weight:600}
+.eyebrow::before{content:"";width:6px;height:6px;background:var(--color-accent);flex:none}
+h1,h2,h3{font-weight:700;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(2.375rem,4.5vw,3rem);line-height:1.08}
+h2{font-size:clamp(1.75rem,3vw,2rem);line-height:1.2}
+h3{font-size:1.25rem;line-height:1.3}
+p{margin:0;color:var(--color-text-muted)}
+.lead{font-size:16px;line-height:1.65}
+.hero{padding:var(--space-8) 0 var(--space-7);border-bottom:1px solid var(--color-border)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:var(--space-7);align-items:start}
+.hero h1{margin:16px 0 16px}
+.hero .lead{max-width:620px}
+.hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 16px;border:1px solid var(--color-border-strong);border-radius:var(--radius-button);background:var(--color-surface);color:var(--color-text);font-size:14px;font-weight:600;text-decoration:none;transition:background-color var(--transition-fast) ease, border-color var(--transition-fast) ease}
+.btn:hover{background:var(--color-surface-hover);border-color:var(--color-accent);color:var(--color-text)}
+.btn-primary{background:var(--color-accent);border-color:var(--color-accent);color:var(--color-on-accent)}
+.btn-primary:hover{background:var(--color-accent-strong);border-color:var(--color-accent-strong);color:var(--color-on-accent)}
+.terminal{border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);overflow:hidden}
+.terminal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--color-border);font-family:var(--font-mono);font-size:12px;color:var(--color-text-muted)}
+.copy-btn{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);background:var(--color-bg);color:var(--color-text);font-family:var(--font-mono);font-size:12px;cursor:pointer}
+.copy-btn:hover{border-color:var(--color-accent);color:var(--color-accent-strong)}
+.code-block{margin:0;padding:16px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.7;color:var(--color-text);white-space:pre}
+.code-block .c{color:var(--color-text-muted)}
+.code-block .p{color:var(--color-accent-strong)}
+.hero-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.note{border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);padding:14px 16px}
+.note b{display:block;font-size:14px;margin-bottom:2px}
+.note span{font-size:13px;color:var(--color-text-muted)}
+section{padding:var(--space-7) 0;border-bottom:1px solid var(--color-border)}
+.section-head{max-width:760px;margin-bottom:var(--space-5)}
+.section-head h2{margin:12px 0 10px}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);padding:20px}
+.card h3{font-size:1.125rem;margin-bottom:8px}
+.card p{font-size:15px;line-height:1.55}
+.card .mono{font-family:var(--font-mono);font-size:12px;color:var(--color-accent-strong);letter-spacing:.04em;text-transform:uppercase;margin-bottom:10px;display:block}
+.install-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:var(--space-6);align-items:start}
+.install-note{margin-top:14px;font-size:14px;line-height:1.6;color:var(--color-text-muted)}
+.install-note code,.inline-code{font-family:var(--font-mono);font-size:.88em;color:var(--color-text)}
+.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:var(--space-5)}
+figure{margin:0;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);overflow:hidden}
+figure img{width:100%;height:auto}
+figcaption{padding:10px 14px;border-top:1px solid var(--color-border);font-size:13px;color:var(--color-text-muted)}
+.sync-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.sync-step{border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);padding:18px}
+.sync-step .num{font-family:var(--font-mono);font-size:12px;color:var(--color-accent-strong);letter-spacing:.06em}
+.sync-step h3{font-size:1.05rem;margin:8px 0 6px}
+.sync-step p{font-size:14px}
+.download-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:20px;align-items:start}
+.asset-list{display:grid;gap:10px}
+.asset{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);text-decoration:none;color:var(--color-text)}
+.asset:hover{border-color:var(--color-accent);background:var(--color-surface-hover);color:var(--color-text)}
+.asset b{font-size:14px}
+.asset span{font-family:var(--font-mono);font-size:12px;color:var(--color-text-muted)}
+.download-aside{display:flex;flex-direction:column;gap:12px}
+.download-aside .card p{font-size:14px}
+.faq-list{display:grid;gap:10px;max-width:920px}
+details{border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);padding:0}
+summary{cursor:pointer;padding:14px 16px;font-weight:600;font-size:15px}
+details p{padding:0 16px 16px;font-size:14px;line-height:1.6}
+details[open] summary{border-bottom:1px solid var(--color-border);margin-bottom:12px}
+footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
+.footer-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:center}
+.footer-links{display:flex;flex-wrap:wrap;gap:16px}
+.footer-links a{color:var(--color-text-muted);text-decoration:none}
+.footer-links a:hover{color:var(--color-text)}
+@media(max-width:980px){
+  .hero-grid,.install-grid,.download-grid{grid-template-columns:1fr;gap:var(--space-6)}
+  .grid-3,.sync-grid{grid-template-columns:1fr}
+  .grid-2,.shots,.hero-notes{grid-template-columns:1fr}
+}
+@media(max-width:860px){
+  .menu-btn{display:inline-flex}
+  .nav{display:none;position:absolute;top:var(--header-height);left:0;right:0;flex-direction:column;align-items:stretch;padding:12px 24px 16px;background:var(--color-bg);border-bottom:1px solid var(--color-border)}
+  .nav[data-open="true"]{display:flex}
+  .nav a{padding:10px 8px}
+}
+@media(max-width:520px){
+  .wrap,.bar{padding:0 18px}
+  .hero{padding-top:var(--space-6)}
+  section{padding:var(--space-6) 0}
+  .hero-actions .btn{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition-duration:.01ms !important; animation-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="bar">
+    <a class="brand" href="/" aria-label="ak820ctl home">
+      <img src="logo.svg" width="32" height="32" alt="" />
+      ak820ctl
+    </a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="primary-nav" aria-label="Open navigation">☰</button>
+    <nav class="nav" id="primary-nav" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#sync">Background sync</a>
+      <a href="#install">Install</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+      <a class="nav-cta" href="https://github.com/Atom-66/ak820ctl" rel="noopener">GitHub</a>
+      <span class="lang-switch" aria-label="Language">
+        <a href="/" lang="en" hreflang="en" aria-current="true">EN</a>
+        <a href="/pl/" lang="pl" hreflang="pl">PL</a>
+      </span>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">Ajazz AK820 Pro · Linux · Rust</span>
+      <h1>Lighting, TFT clock and background sync for the AK820 Pro.</h1>
+      <p class="lead">A tiny CLI plus a native egui GUI that share one <code class="inline-code">config.toml</code> profile. No Electron, no resident daemon: udev and a systemd user timer keep the TFT clock in sync while everything else runs only when you open it.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/Atom-66/ak820ctl/releases/latest" rel="noopener">Download v0.2.0</a>
+        <a class="btn" href="#install">Install in one command</a>
+        <a class="btn" href="#download">All packages</a>
+      </div>
+      <div class="hero-notes">
+        <div class="note"><b>Confirmed on hardware</b><span>TFT clock sync and static RGB confirmed on wired 0C45:8009.</span></div>
+        <div class="note"><b>Zero-daemon sync</b><span>udev plug-in trigger + hourly oneshot timer, 100% idle in between.</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="terminal">
+        <div class="terminal-head">
+          <span>Install or upgrade on Garuda / Arch</span>
+          <button class="copy-btn" type="button" data-copy="curl -fsSL https://ak820.atomicmc.pl/install.sh | bash"><span class="copy-label">Copy</span></button>
+        </div>
+        <pre class="code-block"><span class="c"># one command, verifies signed checksums</span>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
+
+<span class="c"># uninstall later (keeps ~/.config/ak820ctl)</span>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
+
+<span class="c"># or with full configuration purge</span>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Features</span>
+      <h2>Everything you need, nothing left running.</h2>
+      <p class="lead">The CLI stays under 1 MB and the GUI is a single native binary that exits completely when the window closes.</p>
+    </div>
+    <div class="grid-3">
+      <article class="card">
+        <span class="mono">Native GUI</span>
+        <h3>Five focused tabs</h3>
+        <p>Status with detected HID interfaces and systemd state, RGB effects with colour picker, TFT clock, 75% key layout and settings. Built with egui/eframe in Rust.</p>
+      </article>
+      <article class="card">
+        <span class="mono">Shared profile</span>
+        <h3>One config.toml</h3>
+        <p><code class="inline-code">~/.config/ak820ctl/config.toml</code> drives the CLI, GUI, systemd service and udev trigger. Validated fields, atomic save, preserved across upgrades.</p>
+      </article>
+      <article class="card">
+        <span class="mono">Background sync</span>
+        <h3>No resident process</h3>
+        <p>Plugging the keyboard triggers a oneshot <code class="inline-code">ak820ctl apply</code>. A user timer also runs 5 s after login and hourly to correct drift after suspend.</p>
+      </article>
+      <article class="card">
+        <span class="mono">RGB lighting</span>
+        <h3>20 vendor effects</h3>
+        <p>Off, static, breathing, rainbow, rotating, ripples and more, with brightness, speed and direction. Static colour and clock writes use the verified read-back handshake.</p>
+      </article>
+      <article class="card">
+        <span class="mono">Safe by default</span>
+        <h3>Dry-run frame preview</h3>
+        <p><code class="inline-code">--dry-run</code> in the CLI and a toggle in the GUI print every 65-byte HID feature report without touching the device.</p>
+      </article>
+      <article class="card">
+        <span class="mono">TFT screen</span>
+        <h3>Clock sync now, images pending</h3>
+        <p>Clock synchronization is hardware-verified. Image/GIF upload stays visibly blocked as “protocol verification in progress” so no unverified frames are sent.</p>
+      </article>
+    </div>
+    <div class="shots">
+      <figure>
+        <img src="shots/lighting.png" width="1000" height="760" alt="ak820ctl GUI lighting tab with effect selector, colour picker and brightness, speed and direction sliders" loading="lazy" />
+        <figcaption>Lighting tab: effect, HEX/RGB colour, colour mode and sliders — saved to the shared profile.</figcaption>
+      </figure>
+      <figure>
+        <img src="shots/keys.png" width="1000" height="760" alt="ak820ctl GUI keys tab showing a 75% keyboard layout grid with a CapsLock mapping" loading="lazy" />
+        <figcaption>Keys tab: 75% layout grid (82 keys + knob) and local keymap profile entries.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="sync">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Architecture</span>
+      <h2>Event-driven, then idle.</h2>
+      <p class="lead">The whole background story is one udev rule and two systemd user units. Nothing polls in a loop.</p>
+    </div>
+    <div class="sync-grid">
+      <div class="sync-step">
+        <span class="num">01 · udev</span>
+        <h3>Keyboard plugged in</h3>
+        <p>The rule grants <code class="inline-code">uaccess</code> ACL on the hidraw nodes and sets <code class="inline-code">SYSTEMD_USER_WANTS+=ak820-sync.service</code> so the clock is corrected right away.</p>
+      </div>
+      <div class="sync-step">
+        <span class="num">02 · login</span>
+        <h3>Timer starts once</h3>
+        <p><code class="inline-code">ak820-sync.timer</code> fires 5 seconds after the timer starts and every hour after each run, with <code class="inline-code">Persistent=true</code>. The service is <code class="inline-code">Type=oneshot</code>.</p>
+      </div>
+      <div class="sync-step">
+        <span class="num">03 · on demand</span>
+        <h3>GUI runs only when open</h3>
+        <p>Launch <code class="inline-code">ak820ctl-gui</code> from the menu or terminal to change lighting or profile. Closing the window ends the process and releases all memory.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap install-grid">
+    <div>
+      <span class="eyebrow">Install</span>
+      <h2 style="margin:12px 0 10px;">One command on Garuda.</h2>
+      <p class="lead">The public installer reads the latest stable GitHub Release, verifies the Ed25519 signature over <code class="inline-code">SHA256SUMS</code> and each package SHA-256, then installs the native package with <code class="inline-code">pacman</code> on Arch/Garuda, <code class="inline-code">dnf</code> on Fedora and <code class="inline-code">apt</code> on Debian/Ubuntu.</p>
+      <p class="install-note">Read the script before running: <a href="/install.sh">ak820.atomicmc.pl/install.sh</a>. Re-running the same command upgrades safely and keeps your configuration. Manual packages are also available under <a href="#download">Download</a>.</p>
+    </div>
+    <div>
+      <div class="terminal">
+        <div class="terminal-head">
+          <span>Install / upgrade / uninstall</span>
+          <button class="copy-btn" type="button" data-copy="curl -fsSL https://ak820.atomicmc.pl/install.sh | bash"><span class="copy-label">Copy</span></button>
+        </div>
+        <pre class="code-block"><span class="c"># Install or upgrade to the latest stable release</span>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
+
+<span class="c"># Uninstall (keeps config)</span>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
+
+<span class="c"># Uninstall and purge config</span>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
+
+<span class="c"># Check installed version and start the GUI</span>
+<span class="p">$</span> ak820ctl --version
+<span class="p">$</span> ak820ctl-gui</pre>
+      </div>
+      <p class="install-note">After installation the user timer <code class="inline-code">ak820-sync.timer</code> is enabled and started automatically. Check it with <code class="inline-code">systemctl --user list-timers ak820-sync.timer</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Download</span>
+      <h2>Direct packages from GitHub Releases.</h2>
+      <p class="lead">Version 0.2.0. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
+    </div>
+    <div class="download-grid">
+      <div class="asset-list">
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/ak820ctl-0.2.0-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/ak820ctl_0.2.0_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/ak820ctl-0.2.0-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/ak820ctl-0.2.0-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/ak820ctl-0.2.0-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.0/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
+      </div>
+      <div class="download-aside">
+        <div class="card">
+          <h3>Build from source</h3>
+          <p>Rust stable, <code class="inline-code">pkgconf</code> and <code class="inline-code">libudev</code> development headers. Build the CLI alone or include the native GUI with <code class="inline-code">--features gui</code>.</p>
+          <pre class="code-block" style="padding:12px 0 0;font-size:12px;"><span class="p">$</span> cargo test
+<span class="p">$</span> cargo build --release --features gui</pre>
+        </div>
+        <div class="card">
+          <h3>Protocol notes</h3>
+          <p>The clean-room HID specification lives in <code class="inline-code">PROTOCOL.md</code>. No vendor binaries or assets are distributed in this repository.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">FAQ</span>
+      <h2>Good to know.</h2>
+    </div>
+    <div class="faq-list">
+      <details>
+        <summary>Does the keyboard need sudo after installation?</summary>
+        <p>No. The packaged udev rule grants a logind <code class="inline-code">uaccess</code> ACL to the logged-in user on the hidraw nodes for VID <code class="inline-code">0c45</code> and PIDs <code class="inline-code">8009</code>, <code class="inline-code">800a</code> and <code class="inline-code">fdfd</code>.</p>
+      </details>
+      <details>
+        <summary>Why is TFT image upload disabled in the GUI?</summary>
+        <p>The image/GIF upload path from <code class="inline-code">PROTOCOL.md</code> §5 has not been confirmed on hardware yet. The GUI previews an image and stores its path for convenience, but refuses to send unverified frames.</p>
+      </details>
+      <details>
+        <summary>Can I remap keys from the GUI?</summary>
+        <p>The 75% key grid shows profile entries and lets you edit them locally. The vendor remapping opcodes are not documented and verified yet, so nothing is sent to the keyboard.</p>
+      </details>
+      <details>
+        <summary>What does the installer verify?</summary>
+        <p>It downloads <code class="inline-code">SHA256SUMS</code> and its Ed25519 signature, verifies the signature with the embedded public key, then verifies the exact SHA-256 of your distro's package before installation. Mismatches abort the install.</p>
+      </details>
+      <details>
+        <summary>Is there an uninstaller?</summary>
+        <p>Yes: <code class="inline-code">curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall</code> removes the package and timer and keeps <code class="inline-code">~/.config/ak820ctl</code>. Add <code class="inline-code">--purge</code> to remove the configuration too.</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap footer-row">
+    <span>ak820ctl 0.2.0 · GPL-3.0-or-later · clean-room Rust implementation</span>
+    <div class="footer-links">
+      <a href="https://github.com/Atom-66/ak820ctl" rel="noopener">GitHub</a>
+      <a href="https://github.com/Atom-66/ak820ctl/releases" rel="noopener">Releases</a>
+      <a href="/install.sh">install.sh</a>
+      <a href="https://atomicmc.pl" rel="noopener">atomicmc.pl</a>
+    </div>
+  </div>
+</footer>
+<script>
+(function(){
+  var btn=document.querySelector(".menu-btn");
+  var nav=document.getElementById("primary-nav");
+  if(btn&&nav){
+    btn.addEventListener("click",function(){
+      var open=nav.getAttribute("data-open")==="true";
+      nav.setAttribute("data-open",open?"false":"true");
+      btn.setAttribute("aria-expanded",open?"false":"true");
+    });
+    nav.addEventListener("click",function(e){
+      if(e.target.tagName==="A"){nav.setAttribute("data-open","false");btn.setAttribute("aria-expanded","false");}
+    });
+  }
+  document.querySelectorAll("[data-copy]").forEach(function(button){
+    button.addEventListener("click",function(){
+      var text=button.getAttribute("data-copy");
+      var label=button.querySelector(".copy-label");
+      function done(){ if(!label)return; label.textContent="Copied"; setTimeout(function(){label.textContent="Copy";},1600); }
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,function(){ fallback(text,done); });}
+      else{fallback(text,done);}
+    });
+  });
+  function fallback(text,done){
+    var area=document.createElement("textarea");
+    area.value=text; area.setAttribute("readonly",""); area.style.position="fixed"; area.style.opacity="0";
+    document.body.appendChild(area); area.select();
+    try{document.execCommand("copy");}catch(err){}
+    document.body.removeChild(area); done();
+  }
+})();
+</script>
+</body>
+</html>

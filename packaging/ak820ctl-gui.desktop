@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AK820 Pro Control
+Comment=Configure Ajazz AK820 Pro backlight, TFT clock and systemd sync
+Exec=ak820ctl-gui
+Icon=ak820ctl
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=keyboard;ajazz;ak820;rgb;hid;
+StartupWMClass=ak820ctl-gui

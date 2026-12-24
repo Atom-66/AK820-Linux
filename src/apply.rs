@@ -55,15 +55,20 @@ mod tests {
 
     #[test]
     fn config_frames_combines_clock_and_lighting() {
-        let mut config = Config::default();
-        config.time_sync = true;
-        config.rgb_mode = 7;
-        config.rgb_color = "#102030".to_owned();
-        config.rgb_color_mode = 1;
-        config.brightness = 2;
-        config.speed = 4;
-        config.direction = 3;
-        config.tft.slot = 2;
+        let config = Config {
+            time_sync: true,
+            rgb_mode: 7,
+            rgb_color: "#102030".to_owned(),
+            rgb_color_mode: 1,
+            brightness: 2,
+            speed: 4,
+            direction: 3,
+            tft: crate::config::TftConfig {
+                slot: 2,
+                ..Default::default()
+            },
+            ..Config::default()
+        };
         let frames = config_frames(&config).unwrap();
         assert_eq!(frames.len(), 9);
         assert_eq!(&frames[0].payload[..2], &[0x04, OP_BEGIN]);
@@ -84,8 +89,10 @@ mod tests {
 
     #[test]
     fn config_frames_skips_clock_when_disabled() {
-        let mut config = Config::default();
-        config.time_sync = false;
+        let config = Config {
+            time_sync: false,
+            ..Config::default()
+        };
         let frames = config_frames(&config).unwrap();
         assert_eq!(frames.len(), 5);
         assert_eq!(&frames[0].payload[..2], &[0x04, OP_BEGIN]);
@@ -94,8 +101,10 @@ mod tests {
 
     #[test]
     fn config_frames_rejects_invalid_profile() {
-        let mut config = Config::default();
-        config.rgb_color = "not-a-colour".to_owned();
+        let config = Config {
+            rgb_color: "not-a-colour".to_owned(),
+            ..Config::default()
+        };
         assert!(config_frames(&config).is_err());
     }
 
