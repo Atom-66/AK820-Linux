@@ -131,7 +131,7 @@ fn emit(
     device_path: Option<&str>,
     api: &hidapi::HidApi,
     interfaces: &[device::Interface],
-    frames: &[[u8; protocol::PAYLOAD_LEN]],
+    frames: &[protocol::Frame],
 ) -> Result<(), String> {
     if dry_run {
         println!(
@@ -139,7 +139,12 @@ fn emit(
             frames.len()
         );
         for (index, frame) in frames.iter().enumerate() {
-            println!("frame {}: {}", index + 1, hex_string(&wire(frame)));
+            println!(
+                "frame {}: {}  [readback={}]",
+                index + 1,
+                hex_string(&wire(&frame.payload)),
+                frame.readback
+            );
         }
         return Ok(());
     }

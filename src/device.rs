@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 
-use crate::protocol::{wire, PAYLOAD_LEN, PRODUCT_IDS, REPORT_DELAY_MS, VENDOR_ID, WIRE_LEN};
+use crate::protocol::{wire, Frame, PRODUCT_IDS, REPORT_DELAY_MS, REPORT_ID, VENDOR_ID, WIRE_LEN};
 
 /// Vendor usage pages exposed by the AK820 Pro HID collections.
 pub const USAGE_PAGE_CONTROL: u16 = 0xff13;
@@ -85,20 +85,31 @@ pub fn open_path(api: &HidApi, path: &str) -> Result<HidDevice, String> {
         .map_err(|e| format!("cannot open {path}: {e}"))
 }
 
-/// Sends `payload` (64 bytes) as one 65-byte feature report.
-pub fn send_payload(device: &HidDevice, payload: &[u8; PAYLOAD_LEN]) -> Result<(), String> {
-    let buffer = wire(payload);
+/// Sends one report, followed by the `GET_FEATURE` read-back handshake when
+/// the vendor sequence requires it.
+pub fn send_frame(device: &HidDevice, frame: &Frame) -> Result<(), String> {
+    let buffer = wire(&frame.payload);
     debug_assert_eq!(buffer.len(), WIRE_LEN);
     thread::sleep(Duration::from_millis(REPORT_DELAY_MS));
     device
         .send_feature_report(&buffer)
-        .map_err(|e| format!("feature report failed: {e}"))
+        .map_err(|e| format!("feature report write failed: {e}"))?;
+    if frame.readback {
+        thread::sleep(Duration::from_millis(REPORT_DELAY_MS));
+        let mut reply = [0u8; WIRE_LEN];
+        reply[0] = REPORT_ID;
+        device
+            .get_feature_report(&mut reply)
+            .map_err(|e| format!("feature report read-back failed: {e}"))?;
+    }
+    Ok(())
 }
 
-/// Sends all frames of a transaction with the vendor's inter-report delay.
-pub fn send_sequence(device: &HidDevice, frames: &[[u8; PAYLOAD_LEN]]) -> Result<(), String> {
+/// Sends all frames of a transaction with the vendor's inter-report delay
+/// and read-back handshakes.
+pub fn send_sequence(device: &HidDevice, frames: &[Frame]) -> Result<(), String> {
     for frame in frames {
-        send_payload(device, frame)?;
+        send_frame(device, frame)?;
     }
     Ok(())
 }

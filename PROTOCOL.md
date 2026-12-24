@@ -53,15 +53,24 @@ the first payload byte as a report ID.
 Minimum delay between consecutive reports is **35 ms**
 (`<cmd_delaytime value="35" />` in the vendor layout file).
 
+### Read-back handshake
+
+After a command report that requires read-back, wait 35 ms and issue a
+`GET_FEATURE` read of 65 bytes (first byte `0x00` report number). Without
+this handshake the keyboard silently ignores the report; the write itself
+still returns success. The vendor helper takes a `readback` flag per report:
+`0x18`, `0x13`, `0x28`, `0x02` and the RTC payload require read-back; the
+lighting payload and `0xF0` save do not.
+
 ### Transactions
 
 Multi-report commands follow one pattern:
 
 ```
-0x18  begin / handshake      always the first report
+0x18  begin / handshake      always the first report   (read-back)
 ...   command-specific reports
-0x02  commit / finalize      always before the optional save
-0xF0  save to flash          last report of write transactions
+0x02  commit / finalize      always before the optional save (read-back)
+0xF0  save to flash          last report of write transactions (no read-back)
 ```
 
 ### Command frame layout (`payload[0..64]`, without the report ID)
@@ -99,11 +108,11 @@ Vendor defaults from `rgb-keyboard.xml`:
 ### Sequence
 
 ```
-1. 0x04 0x18             begin
-2. 0x04 0x13  count=1    one data payload follows (payload[8] = 1)
-3. 64-byte lighting payload
-4. 0x04 0x02             commit
-5. 0x04 0xF0             save to flash
+1. 0x04 0x18             begin                               (read-back)
+2. 0x04 0x13  count=1    one data payload follows (payload[8] = 1) (read-back)
+3. 64-byte lighting payload                                 (no read-back)
+4. 0x04 0x02             commit                              (read-back)
+5. 0x04 0xF0             save to flash                       (no read-back)
 ```
 
 ### Lighting payload (64 bytes)
@@ -147,10 +156,10 @@ RGB value, brightness `5`, speed `3`, direction `0` by default.
 ### Sequence
 
 ```
-1. 0x04 0x18             begin
-2. 0x04 0x28  count=1    screen/RTC transaction (payload[8] = 1)
-3. 64-byte RTC payload
-4. 0x04 0x02             commit
+1. 0x04 0x18             begin                               (read-back)
+2. 0x04 0x28  count=1    screen/RTC transaction (payload[8] = 1) (read-back)
+3. 64-byte RTC payload                                      (read-back)
+4. 0x04 0x02             commit                              (read-back)
 ```
 
 No `0xF0` report is sent for the clock transaction.

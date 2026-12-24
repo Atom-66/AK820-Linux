@@ -99,7 +99,10 @@ The `*` marks the control interface that will receive feature reports.
 ## Notes
 
 * Each frame is sent with a 35 ms delay (`cmd_delaytime` in the vendor
-  layout), matching the vendor application.
+  layout), matching the vendor application. Command frames (`0x18`, `0x13`,
+  `0x28`, `0x02`, RTC payload) are followed by a 35 ms pause and a
+  `GET_FEATURE` read-back handshake — without it the keyboard accepts the
+  write but ignores the command.
 * The clock payload uses local time; weekday is `0 = Sunday`.
 * TFT image upload format is described in `PROTOCOL.md` but not exposed as a
   CLI subcommand yet.

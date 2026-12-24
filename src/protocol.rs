@@ -1,9 +1,12 @@
 //! Wire-format builders for the Ajazz AK820 Pro vendor HID protocol.
 //!
-//! The keyboard expects 65-byte HID feature reports: a leading report ID
-//! (`0x00`) followed by a 64-byte vendor frame. Every multi-report
-//! transaction starts with `04 18` (begin) and ends with `04 02` (commit),
-//! optionally followed by `04 f0` (save to flash). See `PROTOCOL.md`.
+//! The keyboard expects 65-byte HID feature reports on the wire: a leading
+//! report number (`0x00`) followed by the 64-byte vendor frame. Every
+//! multi-report transaction starts with `04 18` (begin) and ends with
+//! `04 02` (commit), optionally followed by `04 f0` (save to flash). Command
+//! reports also require a `GET_FEATURE` read-back handshake after a 35 ms
+//! pause; without it the device silently ignores the write. See
+//! `PROTOCOL.md`.
 
 /// Sonix vendor ID used by the Ajazz AK820 Pro.
 pub const VENDOR_ID: u16 = 0x0c45;
@@ -42,6 +45,20 @@ pub fn wire(payload: &[u8; PAYLOAD_LEN]) -> [u8; WIRE_LEN] {
     out[0] = REPORT_ID;
     out[1..].copy_from_slice(payload);
     out
+}
+
+/// One report of a transaction plus whether the device expects a
+/// `GET_FEATURE` read-back handshake after the write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    pub payload: [u8; PAYLOAD_LEN],
+    pub readback: bool,
+}
+
+impl Frame {
+    pub fn new(payload: [u8; PAYLOAD_LEN], readback: bool) -> Self {
+        Self { payload, readback }
+    }
 }
 
 /// Builds a `04 <opcode>` command frame with an empty body.
@@ -122,13 +139,20 @@ pub fn light_payload(
 }
 
 /// Full report sequence that selects a static backlight colour and saves it.
-pub fn rgb_sequence(rgb: Rgb, brightness: u8, speed: u8, direction: u8) -> Vec<[u8; PAYLOAD_LEN]> {
+///
+/// The device silently ignores writes unless command reports are followed by
+/// a 35 ms pause and a `GET_FEATURE` read-back; payload-bearing light data and
+/// the flash save are sent without read-back, matching the vendor helper.
+pub fn rgb_sequence(rgb: Rgb, brightness: u8, speed: u8, direction: u8) -> Vec<Frame> {
     vec![
-        command(OP_BEGIN),
-        command_with_count(OP_LIGHT_DATA, 1),
-        light_payload(LIGHT_MODE_STATIC, rgb, 0, brightness, speed, direction),
-        command(OP_COMMIT),
-        command(OP_SAVE),
+        Frame::new(command(OP_BEGIN), true),
+        Frame::new(command_with_count(OP_LIGHT_DATA, 1), true),
+        Frame::new(
+            light_payload(LIGHT_MODE_STATIC, rgb, 0, brightness, speed, direction),
+            false,
+        ),
+        Frame::new(command(OP_COMMIT), true),
+        Frame::new(command(OP_SAVE), false),
     ]
 }
 
@@ -186,12 +210,15 @@ pub fn rtc_payload(slot: u8, dt: DateTime) -> [u8; PAYLOAD_LEN] {
 }
 
 /// Full report sequence that sets the TFT clock for one screen slot.
-pub fn time_sequence(slot: u8, dt: DateTime) -> Vec<[u8; PAYLOAD_LEN]> {
+///
+/// Every frame in the clock transaction is followed by a `GET_FEATURE`
+/// read-back handshake.
+pub fn time_sequence(slot: u8, dt: DateTime) -> Vec<Frame> {
     vec![
-        command(OP_BEGIN),
-        command_with_count(OP_SCREEN_RTC, 1),
-        rtc_payload(slot, dt),
-        command(OP_COMMIT),
+        Frame::new(command(OP_BEGIN), true),
+        Frame::new(command_with_count(OP_SCREEN_RTC, 1), true),
+        Frame::new(rtc_payload(slot, dt), true),
+        Frame::new(command(OP_COMMIT), true),
     ]
 }
 
@@ -241,12 +268,16 @@ mod tests {
             0,
         );
         assert_eq!(seq.len(), 5);
-        assert_eq!(&seq[0][..2], &[0x04, 0x18]);
-        assert_eq!(&seq[1][..2], &[0x04, 0x13]);
-        assert_eq!(seq[1][8], 1);
-        assert_eq!(&seq[3][..2], &[0x04, 0x02]);
-        assert_eq!(&seq[4][..2], &[0x04, 0xf0]);
-        assert_eq!(&seq[2][..4], &[1, 0x12, 0x34, 0x56]);
+        assert_eq!(&seq[0].payload[..2], &[0x04, 0x18]);
+        assert_eq!(&seq[1].payload[..2], &[0x04, 0x13]);
+        assert_eq!(seq[1].payload[8], 1);
+        assert_eq!(&seq[3].payload[..2], &[0x04, 0x02]);
+        assert_eq!(&seq[4].payload[..2], &[0x04, 0xf0]);
+        assert_eq!(&seq[2].payload[..4], &[1, 0x12, 0x34, 0x56]);
+        assert_eq!(
+            seq.iter().map(|f| f.readback).collect::<Vec<_>>(),
+            [true, true, false, true, false]
+        );
     }
 
     #[test]
@@ -305,11 +336,12 @@ mod tests {
     fn time_sequence_has_expected_opcodes_and_payload() {
         let seq = time_sequence(2, SAMPLE);
         assert_eq!(seq.len(), 4);
-        assert_eq!(&seq[0][..2], &[0x04, 0x18]);
-        assert_eq!(&seq[1][..2], &[0x04, 0x28]);
-        assert_eq!(seq[1][8], 1);
-        assert_eq!(seq[2], rtc_payload(2, SAMPLE));
-        assert_eq!(&seq[3][..2], &[0x04, 0x02]);
+        assert_eq!(&seq[0].payload[..2], &[0x04, 0x18]);
+        assert_eq!(&seq[1].payload[..2], &[0x04, 0x28]);
+        assert_eq!(seq[1].payload[8], 1);
+        assert_eq!(seq[2].payload, rtc_payload(2, SAMPLE));
+        assert_eq!(&seq[3].payload[..2], &[0x04, 0x02]);
+        assert!(seq.iter().all(|f| f.readback));
     }
 
     #[test]
