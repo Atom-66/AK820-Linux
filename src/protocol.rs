@@ -32,9 +32,43 @@ pub const OP_SAVE: u8 = 0xf0;
 pub const OP_SCREEN_RTC: u8 = 0x28;
 
 /// Built-in lighting effect IDs (vendor mode table, 0..=19).
+pub const LIGHT_MODE_OFF: u8 = 0;
 pub const LIGHT_MODE_STATIC: u8 = 1;
+pub const LIGHT_MODE_COUNT: u8 = 20;
+pub const LIGHT_MODES: [&str; 20] = [
+    "off",
+    "static",
+    "singleon",
+    "singleoff",
+    "glittering",
+    "falling",
+    "colourful",
+    "breath",
+    "spectrum",
+    "outward",
+    "scrolling",
+    "rolling",
+    "rotating",
+    "explode",
+    "launch",
+    "ripples",
+    "flowing",
+    "pulsating",
+    "tilt",
+    "shuttle",
+];
 pub const LIGHT_DEFAULT_BRIGHTNESS: u8 = 5;
 pub const LIGHT_DEFAULT_SPEED: u8 = 3;
+pub const LIGHT_BRIGHTNESS_MAX: u8 = 5;
+pub const LIGHT_SPEED_MAX: u8 = 5;
+pub const LIGHT_DIRECTION_MAX: u8 = 3;
+/// Maximum screen slot accepted by `rgb-keyboard.xml` (`gif_maxframes`).
+pub const TFT_SLOT_MAX: u8 = 140;
+
+/// Human-readable effect name for an effect ID.
+pub fn light_mode_name(mode: u8) -> Option<&'static str> {
+    LIGHT_MODES.get(mode as usize).copied()
+}
 
 /// Tail marker used by the lighting and RTC payloads.
 pub const MAGIC_TAIL: [u8; 2] = [0xaa, 0x55];
@@ -138,22 +172,35 @@ pub fn light_payload(
     payload
 }
 
-/// Full report sequence that selects a static backlight colour and saves it.
+/// Full report sequence for one lighting effect with arbitrary mode,
+/// colour mode, brightness, speed and direction, saved to flash.
 ///
 /// The device silently ignores writes unless command reports are followed by
 /// a 35 ms pause and a `GET_FEATURE` read-back; payload-bearing light data and
 /// the flash save are sent without read-back, matching the vendor helper.
-pub fn rgb_sequence(rgb: Rgb, brightness: u8, speed: u8, direction: u8) -> Vec<Frame> {
+pub fn lighting_sequence(
+    mode: u8,
+    rgb: Rgb,
+    color_mode: u8,
+    brightness: u8,
+    speed: u8,
+    direction: u8,
+) -> Vec<Frame> {
     vec![
         Frame::new(command(OP_BEGIN), true),
         Frame::new(command_with_count(OP_LIGHT_DATA, 1), true),
         Frame::new(
-            light_payload(LIGHT_MODE_STATIC, rgb, 0, brightness, speed, direction),
+            light_payload(mode, rgb, color_mode, brightness, speed, direction),
             false,
         ),
         Frame::new(command(OP_COMMIT), true),
         Frame::new(command(OP_SAVE), false),
     ]
+}
+
+/// Full report sequence that selects a static backlight colour and saves it.
+pub fn rgb_sequence(rgb: Rgb, brightness: u8, speed: u8, direction: u8) -> Vec<Frame> {
+    lighting_sequence(LIGHT_MODE_STATIC, rgb, 0, brightness, speed, direction)
 }
 
 /// Local wall-clock time used by the TFT clock frame.
@@ -304,6 +351,33 @@ mod tests {
         assert!(p[4..8].iter().all(|&b| b == 0));
         assert!(p[12..14].iter().all(|&b| b == 0));
         assert!(p[16..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn lighting_sequence_carries_mode_and_rainbow_flag() {
+        let seq = lighting_sequence(
+            4,
+            Rgb {
+                r: 0xaa,
+                g: 0xbb,
+                b: 0xcc,
+            },
+            1,
+            2,
+            5,
+            1,
+        );
+        assert_eq!(seq.len(), 5);
+        assert_eq!(seq[2].payload[0], 4);
+        assert_eq!(&seq[2].payload[1..4], &[0xaa, 0xbb, 0xcc]);
+        assert_eq!(seq[2].payload[8], 1);
+        assert_eq!(seq[2].payload[9], 2);
+        assert_eq!(seq[2].payload[10], 5);
+        assert_eq!(seq[2].payload[11], 1);
+        assert_eq!(&seq[2].payload[14..16], &[0xaa, 0x55]);
+        assert_eq!(light_mode_name(0), Some("off"));
+        assert_eq!(light_mode_name(19), Some("shuttle"));
+        assert_eq!(light_mode_name(20), None);
     }
 
     #[test]

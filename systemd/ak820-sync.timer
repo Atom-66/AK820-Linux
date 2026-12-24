@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic Ajazz AK820 Pro sync (TFT clock, lighting)
+Documentation=https://github.com/Atom-66/ak820ctl
+
+[Timer]
+OnStartupSec=5s
+OnUnitActiveSec=1h
+Persistent=true
+Unit=ak820-sync.service
+
+[Install]
+WantedBy=timers.target

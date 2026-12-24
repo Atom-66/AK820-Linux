@@ -1,11 +1,11 @@
 //! `ak820ctl` — small Linux CLI for the Ajazz AK820 Pro.
 
-mod device;
-mod protocol;
+use std::path::PathBuf;
 
+use ak820ctl::{apply, config::Config, device, protocol};
 use clap::{Parser, Subcommand};
 
-use protocol::{hex_string, time_sequence, wire, DateTime, Rgb};
+use protocol::{time_sequence, DateTime, Rgb};
 
 #[derive(Parser)]
 #[command(
@@ -22,6 +22,10 @@ struct Cli {
     /// Open a specific HID device path (e.g. /dev/hidraw3) instead of auto-selecting
     #[arg(long, global = true, value_name = "PATH")]
     device: Option<String>,
+
+    /// Profile path (default: ~/.config/ak820ctl/config.toml, or $AK820CTL_CONFIG)
+    #[arg(long, global = true, value_name = "PATH")]
+    config: Option<PathBuf>,
 
     #[command(subcommand)]
     command: Command,
@@ -56,6 +60,10 @@ enum Command {
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=3))]
         direction: u8,
     },
+
+    /// Apply the saved profile: time sync (if enabled) and lighting settings.
+    /// Without a profile file only the TFT clock is synchronized.
+    Apply,
 }
 
 fn main() {
@@ -70,8 +78,10 @@ fn run(cli: Cli) -> Result<(), String> {
     let Cli {
         dry_run,
         device: device_path,
+        config: config_path,
         command,
     } = cli;
+    let config_path = config_path.unwrap_or_else(Config::default_path);
     let api = device::api()?;
     let interfaces = device::find_interfaces(&api);
 
@@ -92,6 +102,29 @@ fn run(cli: Cli) -> Result<(), String> {
         } => {
             let rgb = Rgb::parse_hex(&color)?;
             let frames = protocol::rgb_sequence(rgb, brightness, speed, direction);
+            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::Apply => {
+            let frames = match Config::load(&config_path)? {
+                Some(config) => {
+                    if !dry_run && !config.time_sync {
+                        eprintln!(
+                            "ak820ctl: {}: time_sync disabled, applying lighting only",
+                            config_path.display()
+                        );
+                    }
+                    apply::config_frames(&config)?
+                }
+                None => {
+                    if !dry_run {
+                        eprintln!(
+                            "ak820ctl: no profile at {}, running time sync only",
+                            config_path.display()
+                        );
+                    }
+                    apply::default_time_frames(1)
+                }
+            };
             emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
         }
     }
@@ -134,18 +167,7 @@ fn emit(
     frames: &[protocol::Frame],
 ) -> Result<(), String> {
     if dry_run {
-        println!(
-            "# {} frame(s), 65 bytes each (report ID + 64-byte payload)",
-            frames.len()
-        );
-        for (index, frame) in frames.iter().enumerate() {
-            println!(
-                "frame {}: {}  [readback={}]",
-                index + 1,
-                hex_string(&wire(&frame.payload)),
-                frame.readback
-            );
-        }
+        print!("{}", apply::frame_dump(frames));
         return Ok(());
     }
 

@@ -5,6 +5,42 @@ All notable changes to `ak820ctl` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- Shared profile file `~/.config/ak820ctl/config.toml` (`time_sync`,
+  `rgb_mode`, `rgb_color`, `rgb_color_mode`, `brightness`, `speed`,
+  `direction`, `[tft]` slot/last image, local `[keymaps]`) with validation
+  and atomic save; overridable via `--config` or `AK820CTL_CONFIG`.
+- `ak820ctl apply` subcommand applying the saved profile or falling back to
+  TFT clock sync when no profile exists.
+- Optional native GUI `ak820ctl-gui` behind the `gui` Cargo feature
+  (`egui`/`eframe`), sharing protocol, device and config code with the CLI:
+  status/dashboard with device details, time sync, systemd timer state and
+  dry-run frames; RGB effects/color/brightness/speed; TFT clock and image
+  preview with upload explicitly blocked pending protocol verification;
+  75% key layout grid with local mapping editor; settings tab to toggle
+  `ak820-sync.timer` and apply the profile at startup. Process exits fully
+  when the window is closed.
+- `systemd/ak820-sync.service` (`Type=oneshot`) and
+  `systemd/ak820-sync.timer` (`OnStartupSec=5s`, `OnUnitActiveSec=1h`,
+  `Persistent=true`) for zero-daemon background sync.
+- udev rule now also emits `TAG+="systemd"` and
+  `ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"` to sync on keyboard
+  plug-in.
+- Unit tests for config parsing/saving/validation, profile frame assembly
+  and arbitrary lighting sequences.
+
+### Changed
+
+- Crate split into a library plus `ak820ctl` and `ak820ctl-gui` binaries;
+  the CLI build pulls no GUI dependencies.
+- Release profile now uses `opt-level = "s"`, `lto = true`,
+  `codegen-units = 1`, `strip = true`.
+- `light_payload`/`lighting_sequence` builders generalized to arbitrary
+  mode, colour mode, brightness, speed and direction.
+
 ## [0.1.2] - 2026-12-24
 
 ### Fixed

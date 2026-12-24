@@ -3,10 +3,14 @@
 # 99-*.rules run after 73-seat-late.rules, which is what normally consumes
 # TAG+="uaccess", so the tag alone is too late here. Call the uaccess builtin
 # explicitly to apply the logind ACL to the hidraw node.
+#
+# TAG+="systemd" + SYSTEMD_USER_WANTS starts the user-level oneshot service
+# ak820-sync.service when the keyboard is plugged in, so the TFT clock is
+# corrected without running any background daemon.
 ACTION=="remove", GOTO="ak820_end"
 
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="800a", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fdfd", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="800a", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fdfd", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
 
 LABEL="ak820_end"

@@ -1,16 +1,39 @@
 [package]
 name = "ak820ctl"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 description = "Control Ajazz AK820 Pro backlight and TFT clock over USB HID"
 license = "GPL-3.0-or-later"
 readme = "README.md"
 
+[lib]
+name = "ak820ctl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ak820ctl"
+path = "src/main.rs"
+
+[[bin]]
+name = "ak820ctl-gui"
+path = "src/bin/ak820ctl-gui.rs"
+required-features = ["gui"]
+
+[features]
+default = []
+gui = ["dep:eframe", "dep:image"]
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 hidapi = { version = "2", features = ["linux-static-hidraw"] }
 libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
 
 [profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
 strip = true
-lto = "thin"

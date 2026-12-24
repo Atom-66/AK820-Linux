@@ -1,14 +1,22 @@
 # ak820ctl
 
-Small Linux CLI for the **Ajazz AK820 Pro** (Sonix, `0C45:8009` /
-`0C45:800A` / dongle `0C45:FDFD`). It talks to the keyboard's vendor HID
-feature reports and provides:
+Small Linux CLI **and** lightweight native GUI for the **Ajazz AK820 Pro**
+(Sonix, `0C45:8009` / `0C45:800A` / dongle `0C45:FDFD`). It talks to the
+keyboard's vendor HID feature reports and provides:
 
-* `info` — list detected AK820 Pro HID interfaces and the selected control
-  collection,
-* `time-sync` — set the TFT screen clock to local system time,
-* `rgb <hex>` — set a static backlight colour,
-* `--dry-run` — print the raw 65-byte hex frames without touching the device.
+* `ak820ctl` — tiny CLI (no GUI dependencies):
+  * `info` — list detected AK820 Pro HID interfaces and the selected control
+    collection,
+  * `time-sync` — set the TFT screen clock to local system time,
+  * `rgb <hex>` — set a static backlight colour,
+  * `apply` — apply the saved profile (`~/.config/ak820ctl/config.toml`),
+    falling back to time sync only when no profile exists,
+  * `--dry-run` — print the raw 65-byte hex frames without touching the device.
+* `ak820ctl-gui` — optional egui/eframe native frontend (build with
+  `--features gui`), launched on demand and exiting completely when the window
+  is closed. It shares protocol and config code with the CLI.
+* `systemd/ak820-sync.{service,timer}` — oneshot user units, no background
+  daemon: run at login, hourly, and on keyboard plug-in via udev.
 
 The protocol is documented in [PROTOCOL.md](PROTOCOL.md). The frames were
 reconstructed from static analysis of the vendor Windows installer; no
@@ -20,7 +28,8 @@ revisions.
 ## Build and test
 
 Dependencies: Rust (stable), `pkg-config` and the `libudev` development
-headers (used by the bundled static `hidapi` hidraw backend).
+headers (used by the bundled static `hidapi` hidraw backend). The GUI build
+additionally needs a working OpenGL/X11 or Wayland session at runtime.
 
 ```sh
 # Arch / Garuda: pkgconf and systemd-libs provide pkg-config and libudev
@@ -30,10 +39,17 @@ sudo pacman -S --needed pkgconf systemd-libs
 sudo apt install build-essential pkg-config libudev-dev
 
 cargo test
+
+# Ultra-light CLI only (default features, no eframe/egui dependencies)
 cargo build --release
+
+# CLI + native GUI
+cargo build --release --features gui
 ```
 
-The binary is `target/release/ak820ctl`.
+Binaries: `target/release/ak820ctl` and, with `--features gui`,
+`target/release/ak820ctl-gui`. The release profile uses
+`opt-level = "s"`, `lto = true`, `codegen-units = 1` and `strip = true`.
 
 ## udev rule (no sudo for daily use)
 
@@ -49,6 +65,11 @@ logged-in user through logind's `uaccess` ACL. The builtin is invoked
 explicitly because `99-*` rules run after `73-seat-late.rules`, which
 normally applies `TAG+="uaccess"`.
 
+The rule also asks the user systemd manager to start
+`ak820-sync.service` when the keyboard is connected
+(`TAG+="systemd"`, `ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"`), so the
+TFT clock is refreshed right after plugging in without any resident process.
+
 If access is still denied (for example over SSH without a logind seat), use
 the temporary fallback until the next replug:
 
@@ -59,6 +80,61 @@ sudo setfacl -m "u:$USER:rw" /dev/hidraw9
 or install the rule as `/etc/udev/rules.d/70-ajazz-ak820-pro.rules` so the
 standard seat rules apply the tag. Check with `getfacl /dev/hidraw9`.
 
+## Low-resource background sync (`systemd --user`)
+
+The timer is transient: systemd starts a `Type=oneshot` service and no
+process stays in memory between runs.
+
+```sh
+# Install binaries and user units
+mkdir -p ~/.local/bin ~/.config/systemd/user
+install -m 0755 target/release/ak820ctl ~/.local/bin/ak820ctl
+install -m 0644 systemd/ak820-sync.service systemd/ak820-sync.timer \
+  ~/.config/systemd/user/
+# Optional GUI binary
+install -m 0755 target/release/ak820ctl-gui ~/.local/bin/ak820ctl-gui
+
+# Enable and start the timer now (also starts it at login)
+systemctl --user daemon-reload
+systemctl --user enable --now ak820-sync.timer
+
+# Inspect
+systemctl --user list-timers ak820-sync.timer
+systemctl --user status ak820-sync.timer
+journalctl --user -u ak820-sync.service -n 20
+```
+
+Timer schedule: `OnStartupSec=5s` (5 s after the timer starts at login),
+`OnUnitActiveSec=1h` (hourly to counter TFT clock drift after suspend/resume),
+`Persistent=true`.
+
+## Profile (`~/.config/ak820ctl/config.toml`)
+
+Shared by `ak820ctl apply`, the systemd service and the GUI. Override the
+path with global `--config <PATH>` on the CLI or `AK820CTL_CONFIG` env var.
+`ak820ctl apply` runs time sync only when the file does not exist yet;
+otherwise it validates and applies the profile.
+
+```toml
+time_sync = true
+rgb_mode = 1              # effect ID 0..=19, 1 = static
+rgb_color = "#ff8000"     # #RRGGBB
+rgb_color_mode = 0        # 0 = single colour, 1 = rainbow
+brightness = 5            # 0..=5
+speed = 3                 # 0..=5
+direction = 0             # 0..=3
+
+[tft]
+slot = 1                  # 1..=140
+last_image = ""           # remembered GUI image/GIF path (upload pending)
+
+[keymaps]
+# CapsLock = "Esc"        # local placeholder, not sent to the keyboard yet
+```
+
+Invalid values are rejected with a field-by-field error; the GUI also shows
+a preview of the serialized TOML.
+
 ## Usage
 
 Always preview the frames first:
@@ -67,6 +143,7 @@ Always preview the frames first:
 ak820ctl --dry-run time-sync
 ak820ctl --dry-run rgb '#ff8000'
 ak820ctl --dry-run rgb 00ff80 --brightness 4 --speed 2
+ak820ctl --dry-run apply
 ```
 
 Then send them:
@@ -75,16 +152,20 @@ Then send them:
 ak820ctl info
 ak820ctl time-sync
 ak820ctl rgb '#ff8000'
+ak820ctl apply
 ```
 
 Options:
 
 * global `--dry-run` — print frames as hex (65 bytes per report) and exit,
 * global `--device /dev/hidrawN` — force a specific hidraw node,
+* global `--config PATH` — profile path override,
 * `time-sync --slot N` — 1-based screen slot to update (default `1`),
 * `rgb <RRGGBB|#RRGGBB> [--brightness 0..5] [--speed 0..5] [--direction 0..3]`
   — static colour mode (effect ID `1`), defaults brightness `5`, speed `3`,
-  direction `0`.
+  direction `0`,
+* `apply` — apply the saved profile (`time_sync` clock frame plus the
+  configured lighting effect); without a profile only time sync is sent.
 
 `info` prints all matching HID collections, for example:
 
@@ -97,6 +178,34 @@ Found 3 Ajazz AK820 Pro HID interface(s):
 
 The `*` marks the control interface that will receive feature reports.
 
+## Native GUI (`ak820ctl-gui`)
+
+Launch it only when you want to change something:
+
+```sh
+ak820ctl-gui
+```
+
+Closing the window ends the process and frees all memory; there is no
+tray icon or background daemon. Tabs:
+
+* **Status** — detected HID interfaces (VID:PID, interface, usage page),
+  "Synchronizuj czas teraz", `systemd --user` timer/service state and the
+  global **Dry-run** switch,
+* **Podświetlenie** — effect selector (0..=19 from `rgb-keyboard.xml`),
+  colour picker/HEX field, colour mode, brightness/speed/direction sliders,
+  "Zastosuj i zapisz",
+* **Ekranik TFT** — clock slot and sync, image/GIF path with first-frame
+  preview; upload is intentionally disabled with the status
+  "W trakcie weryfikacji protokołu" because the screen transfer path is not
+  yet hardware-verified (no unknown frames are sent),
+* **Klawisze** — 75% layout grid (82 keys + knob) showing profile mappings;
+  editing saves to the local profile only until the remapping protocol is
+  documented and verified,
+* **Ustawienia** — enable/disable `ak820-sync.timer` via
+  `systemctl --user`, config path, "Zastosuj profil przy starcie", TOML
+  preview.
+
 ## Notes
 
 * Each frame is sent with a 35 ms delay (`cmd_delaytime` in the vendor
@@ -105,8 +214,10 @@ The `*` marks the control interface that will receive feature reports.
   `GET_FEATURE` read-back handshake — without it the keyboard accepts the
   write but ignores the command.
 * The clock payload uses local time; weekday is `0 = Sunday`.
-* TFT image upload format is described in `PROTOCOL.md` but not exposed as a
-  CLI subcommand yet.
+* TFT image upload format is described in `PROTOCOL.md` §5 but not enabled
+  in CLI or GUI yet (pending hardware verification).
+* Keymap upload opcodes (`0x11`, `0x23`, `0x27`) are not documented in
+  `PROTOCOL.md`; the GUI key grid is profile-only.
 * If `cargo build` cannot find `libudev`, install the development package
   listed above.
 

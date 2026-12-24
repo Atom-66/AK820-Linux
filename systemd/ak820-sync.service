@@ -1,0 +1,8 @@
+[Unit]
+Description=Ajazz AK820 Pro TFT clock and lighting sync
+Documentation=https://github.com/Atom-66/ak820ctl
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ak820ctl apply
+TimeoutSec=30
