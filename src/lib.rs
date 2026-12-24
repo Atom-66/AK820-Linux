@@ -2,6 +2,16 @@
 //! and the optional native GUI (`gui` feature).
 
 pub mod apply;
+pub mod autostart;
 pub mod config;
 pub mod device;
+#[cfg(feature = "gui")]
+pub mod gui;
+pub mod lighting;
+pub mod model;
 pub mod protocol;
+pub mod settings;
+#[cfg(feature = "gui")]
+pub mod tft;
+#[cfg(feature = "gui")]
+pub mod update;
