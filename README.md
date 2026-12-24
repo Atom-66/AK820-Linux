@@ -1,20 +1,35 @@
-# ak820ctl
+<div align="center">
 
-Small Linux CLI **and** lightweight native GUI for the **Ajazz AK820 Pro**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/na-ciemne/logo.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/logo/na-jasne/logo.svg">
+  <img src="assets/logo/na-jasne/logo.svg" width="420" alt="AK820-Linux logo">
+</picture>
+
+# AK820-Linux
+
+**A native Linux desktop app (GUI + lightweight CLI) for the Ajazz AK820 Pro keyboard.**
+
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-ak820.atomicmc.pl-21d5c7.svg)](https://ak820.atomicmc.pl/)
+
+</div>
+
+Small Linux native GUI **and** lightweight CLI for the **Ajazz AK820 Pro**
 (Sonix, `0C45:8009` / `0C45:800A` / dongle `0C45:FDFD`). It talks to the
 keyboard's vendor HID feature reports and provides:
 
+* `ak820-linux` — native egui/eframe GUI (`--features gui`), launched on
+  demand and exiting completely when the window is closed. It shares
+  protocol and config code with the CLI.
 * `ak820ctl` — tiny CLI (no GUI dependencies):
   * `info` — list detected AK820 Pro HID interfaces and the selected control
     collection,
   * `time-sync` — set the TFT screen clock to local system time,
   * `rgb <hex>` — set a static backlight colour,
-  * `apply` — apply the saved profile (`~/.config/ak820ctl/config.toml`),
+  * `apply` — apply the saved profile (`~/.config/ak820-linux/config.toml`),
     falling back to time sync only when no profile exists,
   * `--dry-run` — print the raw 65-byte hex frames without touching the device.
-* `ak820ctl-gui` — optional egui/eframe native frontend (`--features gui`),
-  launched on demand and exiting completely when the window is closed. It
-  shares protocol and config code with the CLI.
 * `systemd/ak820-sync.{service,timer}` — oneshot user units, no background
   daemon: run at login, hourly, and on keyboard plug-in via udev.
 
@@ -24,6 +39,11 @@ the vendor Windows installer; no vendor binaries or assets are part of this
 repository. Verified on a wired Ajazz AK820 Pro (`0C45:8009`, usage page
 `0xFF13`): `time-sync` and static `rgb` work on a real keyboard. Use
 `--dry-run` first on other firmware revisions.
+
+Brand assets live in [`assets/logo/`](assets/logo): white/black and
+on-dark/on-light symbol, horizontal logo and domain wordmark variants, web
+icons and the social preview image; packaged app icons are generated from the
+web icon set and installed under the `ak820-linux` icon name.
 
 ## Install (one command)
 
@@ -41,27 +61,28 @@ distro's package, then installs the native package:
 * Fedora — `.rpm` via `dnf`,
 * Debian / Ubuntu — `.deb` via `apt`.
 
-The package installs `/usr/bin/ak820ctl`, `/usr/bin/ak820ctl-gui`, the udev
-rule, the systemd user units, the desktop entry and icons. The installer then
-enables and starts `ak820-sync.timer` for your user, reloads udev and verifies
-the installed versions. Re-running the same command updates safely and keeps
-`~/.config/ak820ctl`.
+The package installs `/usr/bin/ak820ctl`, `/usr/bin/ak820-linux`, the udev
+rule, the systemd user units, the `ak820-linux.desktop` entry and the
+`ak820-linux` icon set. Upgrades from earlier `ak820ctl` packages remove the
+old package cleanly. The installer enables and starts `ak820-sync.timer` for
+your user, reloads udev and verifies the installed versions. Re-running the
+same command updates safely and keeps `~/.config/ak820-linux`.
 
 ```sh
-# Uninstall (keeps ~/.config/ak820ctl)
+# Uninstall (keeps ~/.config/ak820-linux)
 curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
 
-# Uninstall and remove ~/.config/ak820ctl
+# Uninstall and remove ~/.config/ak820-linux (and legacy ~/.config/ak820ctl)
 curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
 ```
 
 Read the script first if you prefer: `curl -fsSL
 https://ak820.atomicmc.pl/install.sh | less` or [install.sh](install.sh).
 Manual packages are attached to every stable
-[GitHub Release](https://github.com/Atom-66/ak820ctl/releases):
-`ak820ctl-<ver>-1-x86_64.pkg.tar.zst`, `ak820ctl_<ver>_amd64.deb`,
-`ak820ctl-<ver>-1.x86_64.rpm`, `ak820ctl-<ver>-x86_64-linux.tar.gz`,
-`ak820ctl-<ver>-src.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sig`.
+[GitHub Release](https://github.com/Atom-66/AK820-Linux/releases):
+`ak820-linux-<ver>-1-x86_64.pkg.tar.zst`, `ak820-linux_<ver>_amd64.deb`,
+`ak820-linux-<ver>-1.x86_64.rpm`, `ak820-linux-<ver>-x86_64-linux.tar.gz`,
+`ak820-linux-<ver>-src.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sig`.
 
 ## Build and test
 
@@ -86,13 +107,13 @@ cargo build --release --features gui
 ```
 
 Binaries: `target/release/ak820ctl` and, with `--features gui`,
-`target/release/ak820ctl-gui`. The release profile uses
+`target/release/ak820-linux`. The release profile uses
 `opt-level = "s"`, `lto = true`, `codegen-units = 1` and `strip = true`.
 
 For a developer build run `cargo run -- ...` or `cargo run --features gui
---bin ak820ctl-gui`. Package assets can be assembled locally with
+--bin ak820-linux`. Package assets can be assembled locally with
 `scripts/package-linux.sh <version> <out-dir>`; distro recipes live in
-`packaging/arch/PKGBUILD`, `packaging/fedora/ak820ctl.spec` and
+`packaging/arch/PKGBUILD`, `packaging/fedora/ak820-linux.spec` and
 `packaging/debian/control`.
 
 ## udev rule and access without sudo
@@ -151,12 +172,14 @@ Timer schedule: `OnStartupSec=5s` (5 s after the timer starts at login),
 `Persistent=true`. The packaged service runs `/usr/bin/ak820ctl apply`, and
 the package ships a user preset enabling the timer.
 
-## Profile (`~/.config/ak820ctl/config.toml`)
+## Profile (`~/.config/ak820-linux/config.toml`)
 
 Shared by `ak820ctl apply`, the systemd service and the GUI. Override the
-path with global `--config <PATH>` on the CLI or `AK820CTL_CONFIG` env var.
-`ak820ctl apply` runs time sync only when the file does not exist yet;
-otherwise it validates and applies the profile.
+path with global `--config <PATH>` on the CLI or `AK820LINUX_CONFIG` env var
+(the legacy `AK820CTL_CONFIG` variable is still accepted). On first load an
+existing `~/.config/ak820ctl/config.toml` profile is migrated automatically
+to the new location. `ak820ctl apply` runs time sync only when the file does
+not exist yet; otherwise it validates and applies the profile.
 
 ```toml
 time_sync = true
@@ -221,12 +244,12 @@ Found 3 Ajazz AK820 Pro HID interface(s):
 
 The `*` marks the control interface that will receive feature reports.
 
-## Native GUI (`ak820ctl-gui`)
+## Native GUI (`ak820-linux`)
 
 Start it from the application menu or terminal:
 
 ```sh
-ak820ctl-gui
+ak820-linux
 ```
 
 Closing the window ends the process and frees all memory; there is no tray

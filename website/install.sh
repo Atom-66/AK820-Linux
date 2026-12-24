@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ak820ctl — official one-command Linux installer.
+# AK820-Linux — official one-command Linux installer.
 #
 # Install/update (always latest stable GitHub Release, no clone needed):
 #   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
@@ -10,8 +10,9 @@
 #
 # Options:
 #   --version <vX.Y.Z>   install a specific stable GitHub release tag (default: latest)
-#   --uninstall          remove ak820ctl (keeps ~/.config/ak820ctl)
+#   --uninstall          remove AK820-Linux (keeps ~/.config/ak820-linux)
 #   --purge              with --uninstall: also delete user configuration
+#   --version <vX.Y.Z>   install a specific stable GitHub release tag (default: latest)
 #   --yes, -y            non-interactive (default when stdin is not a TTY)
 #   -h, --help           show this help
 #
@@ -22,18 +23,23 @@
 # and on --uninstall. Re-running is idempotent.
 set -euo pipefail
 
-APP_NAME="ak820ctl"
-APP_SLUG="ak820ctl"
-REPO="Atom-66/ak820ctl"
+APP_NAME="AK820-Linux"
+APP_SLUG="ak820-linux"
+REPO="Atom-66/AK820-Linux"
 SITE="https://ak820.atomicmc.pl"
 APP_CMD="ak820ctl"
-GUI_CMD="ak820ctl-gui"
+GUI_CMD="ak820-linux"
 VERSION_ARG="--version"
-ARCH_PKG="ak820ctl"
-DEB_PKG="ak820ctl"
-RPM_PKG="ak820ctl"
+ARCH_PKG="ak820-linux"
+DEB_PKG="ak820-linux"
+RPM_PKG="ak820-linux"
+OLD_ARCH_PKG="ak820ctl"
+OLD_DEB_PKG="ak820ctl"
+OLD_RPM_PKG="ak820ctl"
 SERVICE_UNIT="ak820-sync.timer"
 CHECKSUMS_FILE="SHA256SUMS"
+CONFIG_DIR="ak820-linux"
+LEGACY_CONFIG_DIR="ak820ctl"
 
 PUBLIC_KEY_PEM="$(cat <<'EOF'
 -----BEGIN PUBLIC KEY-----
@@ -49,19 +55,19 @@ die() { printf '\033[1;31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-ak820ctl — official one-command Linux installer.
+AK820-Linux — official one-command Linux installer.
 
 Install/update to the latest stable GitHub Release:
   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
 
-Uninstall (keeps ~/.config/ak820ctl):
+Uninstall (keeps ~/.config/ak820-linux):
   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
 
 Options:
   --version <vX.Y.Z>   install a specific stable release tag (default: latest)
-  --uninstall          remove ak820ctl (keeps user configuration)
-  --purge              with --uninstall: also delete ~/.config/ak820ctl
+  --uninstall          remove AK820-Linux (keeps user configuration)
+  --purge              with --uninstall: also delete ~/.config/ak820-linux (and legacy ~/.config/ak820ctl)
   --yes, -y            non-interactive (default when stdin is not a TTY)
   -h, --help           show this help
 
@@ -221,9 +227,9 @@ prepare_release_metadata() {
   verify_release_signature "$SUMS" "$SIG"
 }
 
-arch_asset() { printf 'ak820ctl-%s-1-x86_64.pkg.tar.zst' "$VERSION"; }
-deb_asset() { printf 'ak820ctl_%s_amd64.deb' "$VERSION"; }
-rpm_asset() { printf 'ak820ctl-%s-1.x86_64.rpm' "$VERSION"; }
+arch_asset() { printf 'ak820-linux-%s-1-x86_64.pkg.tar.zst' "$VERSION"; }
+deb_asset() { printf 'ak820-linux_%s_amd64.deb' "$VERSION"; }
+rpm_asset() { printf 'ak820-linux-%s-1.x86_64.rpm' "$VERSION"; }
 
 # ---------------- installed version / legacy cleanup ----------------
 installed_version() {
@@ -235,6 +241,7 @@ legacy_cleanup() {
   # Remove unmanaged files from earlier manual installations so the native
   # package takes ownership cleanly without touching any user configuration.
   if [ -e "$HOME/.local/bin/ak820ctl" ] || [ -e "$HOME/.local/bin/ak820ctl-gui" ] \
+      || [ -e "$HOME/.local/bin/ak820-linux" ] \
       || [ -e "$HOME/.config/systemd/user/ak820-sync.service" ] \
       || [ -e "$HOME/.config/systemd/user/ak820-sync.timer" ] \
       || [ -e /etc/udev/rules.d/99-ajazz-ak820-pro.rules ]; then
@@ -243,7 +250,8 @@ legacy_cleanup() {
   if has_user_systemd; then
     systemctl --user disable --now ak820-sync.timer >/dev/null 2>&1 || true
   fi
-  rm -f -- "$HOME/.local/bin/ak820ctl" "$HOME/.local/bin/ak820ctl-gui" 2>/dev/null || true
+  rm -f -- "$HOME/.local/bin/ak820ctl" "$HOME/.local/bin/ak820ctl-gui" \
+    "$HOME/.local/bin/ak820-linux" 2>/dev/null || true
   rm -f -- "$HOME/.config/systemd/user/ak820-sync.service" \
     "$HOME/.config/systemd/user/ak820-sync.timer" 2>/dev/null || true
   if has_user_systemd; then
@@ -260,6 +268,28 @@ package_installed() {
     debian) command -v dpkg >/dev/null 2>&1 && dpkg -s "$DEB_PKG" >/dev/null 2>&1 ;;
     fedora) command -v rpm >/dev/null 2>&1 && rpm -q "$RPM_PKG" >/dev/null 2>&1 ;;
     *) return 1 ;;
+  esac
+}
+
+legacy_package_installed() {
+  # Only consider the old package when the new ak820-linux package is absent.
+  if package_installed; then return 1; fi
+  case "$DISTRO_FAMILY" in
+    arch) command -v pacman >/dev/null 2>&1 && pacman -Q "$OLD_ARCH_PKG" >/dev/null 2>&1 ;;
+    debian) command -v dpkg >/dev/null 2>&1 && dpkg -s "$OLD_DEB_PKG" >/dev/null 2>&1 ;;
+    fedora) command -v rpm >/dev/null 2>&1 && rpm -q "$OLD_RPM_PKG" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
+remove_legacy_package() {
+  # Earlier releases shipped packages named ak820ctl; remove them before
+  # installing ak820-linux so package managers do not leave duplicate files.
+  say "Removing previous ak820ctl package (user configuration is preserved)"
+  case "$DISTRO_FAMILY" in
+    arch) run_root pacman -R --noconfirm "$OLD_ARCH_PKG" ;;
+    debian) run_root apt-get remove -y "$OLD_DEB_PKG" ;;
+    fedora) run_root dnf remove -y "$OLD_RPM_PKG" ;;
   esac
 }
 
@@ -340,6 +370,7 @@ do_install() {
   else
     say "No previous installation detected; installing $APP_NAME $VERSION"
   fi
+  if legacy_package_installed; then remove_legacy_package; fi
   if ! package_installed; then legacy_cleanup; fi
 
   case "$DISTRO_FAMILY" in
@@ -365,7 +396,7 @@ do_install() {
   echo
   ok "$APP_NAME $VERSION installed."
   echo "  Website:   $SITE"
-  echo "  Start the GUI: ak820ctl-gui"
+  echo "  Start the GUI: ak820-linux"
   echo "  Uninstall: curl -fsSL $SITE/install.sh | bash -s -- --uninstall"
 }
 
@@ -377,6 +408,7 @@ do_uninstall() {
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
   local removed=0
+  local old_installed=0
   if package_installed; then
     case "$DISTRO_FAMILY" in
       arch) run_root pacman -R --noconfirm "$ARCH_PKG" ;;
@@ -385,8 +417,14 @@ do_uninstall() {
     esac
     removed=1
   fi
+  if legacy_package_installed; then
+    remove_legacy_package
+    old_installed=1
+    removed=1
+  fi
   # Clean up any remaining legacy manual files as well.
-  rm -f -- "$HOME/.local/bin/ak820ctl" "$HOME/.local/bin/ak820ctl-gui" 2>/dev/null || true
+  rm -f -- "$HOME/.local/bin/ak820ctl" "$HOME/.local/bin/ak820ctl-gui" \
+    "$HOME/.local/bin/ak820-linux" 2>/dev/null || true
   rm -f -- "$HOME/.config/systemd/user/ak820-sync.service" \
     "$HOME/.config/systemd/user/ak820-sync.timer" 2>/dev/null || true
   if command -v udevadm >/dev/null 2>&1; then
@@ -398,9 +436,13 @@ do_uninstall() {
   fi
   if [ "$PURGE" -eq 1 ]; then
     say "Removing user configuration (--purge)"
-    rm -rf -- "${XDG_CONFIG_HOME:-$HOME/.config}/ak820ctl" 2>/dev/null || true
+    rm -rf -- "${XDG_CONFIG_HOME:-$HOME/.config}/$CONFIG_DIR" \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/$LEGACY_CONFIG_DIR" 2>/dev/null || true
   else
-    ok "User configuration was preserved (use --purge to delete ~/.config/ak820ctl)."
+    ok "User configuration was preserved (use --purge to delete ~/.config/$CONFIG_DIR)."
+  fi
+  if [ "$old_installed" -eq 1 ]; then
+    ok "Legacy ak820ctl package removed."
   fi
   ok "$APP_NAME uninstalled."
 }

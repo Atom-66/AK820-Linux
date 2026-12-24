@@ -7,7 +7,7 @@ bundled `app/config.xml` / `app/layouts/rgb-keyboard.xml`. No vendor source
 code, binaries or assets are included in this repository.
 
 The specification covers the legacy feature-report protocol implemented by
-`ak820ctl`. Some newer firmware revisions expose a different output-report
+**AK820-Linux** (`ak820ctl` CLI and `ak820-linux` GUI). Some newer firmware revisions expose a different output-report
 protocol; those are out of scope here.
 
 Verified on a wired AK820 Pro (`0C45:8009`, control collection `0xFF13`,
@@ -32,7 +32,7 @@ A wired keyboard exposes several HID collections. The useful vendor ones are:
 | `0xFF68` | vendor-defined | Screen/TFT output collection (4097-byte output reports). Older layouts may expose the control collection here instead. |
 | `0xFF67` | vendor-defined | Alternate TFT collection on some revisions. |
 
-`ak820ctl info` lists every matching collection and marks the auto-selected
+`ak820ctl info` (AK820-Linux CLI) lists every matching collection and marks the auto-selected
 control interface. Selection order: `0xFF13`, then `0xFF68`, then any vendor
 usage page (`>= 0xFF00`), then the first matching interface.
 
@@ -98,11 +98,11 @@ Observed opcodes:
 | `0xF0` | Save | Empty body; persist staged data to flash. |
 | `0x28` | Screen/RTC begin | `payload[8] = 1`; one 64-byte RTC payload follows. |
 | `0x72` | Screen upload begin | `payload[2]` = 1-based screen slot; `payload[8..10]` = number of 4096-byte chunks (LE). |
-| `0x15` | Lighting block data | Per-key/custom lighting block upload, not used by `ak820ctl`. |
+| `0x15` | Lighting block data | Per-key/custom lighting block upload, not used by AK820-Linux. |
 | `0x19` | Lighting profile begin | Start of a per-key lighting profile upload. |
 | `0xF5` | Screen upload begin (alternate) | `payload[8]` = 3 or 9 depending on display mode. |
-| `0x17`, `0x00` | Settings probe/payload | Device settings (response time, sleep timer, etc.), not used by `ak820ctl`. |
-| `0x11`, `0x23`, `0x27` | Keymap upload | Key remapping; not used by `ak820ctl`. |
+| `0x17`, `0x00` | Settings probe/payload | Device settings (response time, sleep timer, etc.), not used by AK820-Linux. |
+| `0x11`, `0x23`, `0x27` | Keymap upload | Key remapping; not used by AK820-Linux. |
 
 ## 3. Lighting (RGB effects and brightness)
 
@@ -153,7 +153,7 @@ Effect IDs (`mode`):
 | 8 | spectrum | 18 | tilt |
 | 9 | outward | 19 | shuttle |
 
-`ak820ctl rgb <hex>` uses `mode = 1` (static), `color_mode = 0`, the given
+`ak820ctl rgb <hex>` (AK820-Linux CLI) uses `mode = 1` (static), `color_mode = 0`, the given
 RGB value, brightness `5`, speed `3`, direction `0` by default.
 
 ## 4. TFT clock (date and time)
@@ -189,7 +189,7 @@ No `0xF0` report is sent for the clock transaction.
 | 63 | tail magic | `0x55` |
 
 Values are taken from local wall-clock time (`GetLocalTime` in the vendor
-application, `localtime_r` in `ak820ctl`).
+application, `localtime_r` in AK820-Linux).
 
 ## 5. TFT image / animation upload
 
@@ -250,7 +250,7 @@ There is **no CRC or checksum** in the protocol. Integrity markers are:
 * `0x5A` at RTC payload offset 2,
 * zero padding for all unused bytes.
 
-## 7. Per-key / custom lighting (observed, not implemented in `ak820ctl`)
+## 7. Per-key / custom lighting (observed, not implemented in AK820-Linux)
 
 The vendor lighting page can stage per-key colour blocks:
 

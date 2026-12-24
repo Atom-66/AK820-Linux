@@ -1,5 +1,5 @@
-Package: ak820ctl
-Version: 0.2.3
+Package: ak820-linux
+Version: 0.3.0
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -7,9 +7,11 @@ Maintainer: Atom-66 <wojtekkrawiec66@gmail.com>
 Installed-Size: 8192
 Depends: libc6, libgcc-s1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, libgl1, libwayland-client0
 Recommends: systemd
+Conflicts: ak820ctl (<< 0.3.0)
+Replaces: ak820ctl (<< 0.3.0)
 Homepage: https://ak820.atomicmc.pl
-Description: Control Ajazz AK820 Pro backlight and TFT clock (CLI + native GUI)
- Linux CLI and lightweight native egui GUI for the Ajazz AK820 Pro keyboard,
- covering RGB lighting, the TFT screen clock, profile configuration and an
- event-driven udev/systemd user timer that keeps the clock in sync without a
- resident daemon.
+Description: AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
+ AK820-Linux provides a lightweight native egui GUI (ak820-linux) and a small
+ CLI (ak820ctl) for the Ajazz AK820 Pro keyboard, covering RGB lighting, the
+ TFT screen clock, profile configuration and an event-driven udev/systemd user
+ timer that keeps the clock in sync without a resident daemon.

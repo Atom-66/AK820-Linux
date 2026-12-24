@@ -1,9 +1,35 @@
 # Changelog
 
-All notable changes to `ak820ctl` are documented in this file.
+All notable changes to `AK820-Linux` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- Official new logo pack under `assets/logo/` (white, black, on-dark and
+  on-light symbol/logo/domain variants, web icons and social image).
+- Native GUI window icon and top-bar brand mark from the new app icon;
+  icons installed for 16/24/32/48/64/128/192/256/512 px plus scalable SVG.
+
+### Changed
+
+- Renamed the project and repository from `ak820ctl` to **AK820-Linux**
+  (`https://github.com/Atom-66/AK820-Linux`), following the LX-Hub-Next
+  display-name convention; the GUI binary is now `ak820-linux`, while the
+  lightweight `ak820ctl` CLI keeps its name for `systemd` and udev
+  compatibility.
+- Desktop entry is `ak820-linux.desktop` (`Name=AK820-Linux`,
+  `Exec=ak820-linux`, `Icon=ak820-linux`); package names and release assets
+  are `ak820-linux*` across Arch, Fedora, Debian and the generic tarball,
+  migrating installed `ak820ctl` packages.
+- Shared profile now lives at `~/.config/ak820-linux/config.toml` with
+  `AK820LINUX_CONFIG` (legacy `AK820LINUX_CONFIG` still accepted); existing
+  `~/.config/ak820-linux/config.toml` profiles are migrated automatically.
+- Windows, systemd user units, README, website and package metadata updated
+  to the AK820-Linux branding.
 
 ## [0.2.3] - 2026-12-24
 
@@ -38,13 +64,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   configuration. GitHub Actions CI + tag-triggered Release workflow publish
   all assets automatically; static bilingual website with one-command copy
   button and manual package links.
-- Shared profile file `~/.config/ak820ctl/config.toml` (`time_sync`,
+- Shared profile file `~/.config/ak820-linux/config.toml` (`time_sync`,
   `rgb_mode`, `rgb_color`, `rgb_color_mode`, `brightness`, `speed`,
   `direction`, `[tft]` slot/last image, local `[keymaps]`) with validation
-  and atomic save; overridable via `--config` or `AK820CTL_CONFIG`.
+  and atomic save; overridable via `--config` or `AK820LINUX_CONFIG`.
 - `ak820ctl apply` subcommand applying the saved profile or falling back to
   TFT clock sync when no profile exists.
-- Optional native GUI `ak820ctl-gui` behind the `gui` Cargo feature
+- Optional native GUI `ak820-linux` behind the `gui` Cargo feature
   (`egui`/`eframe`), sharing protocol, device and config code with the CLI:
   status/dashboard with device details, time sync, systemd timer state and
   dry-run frames; RGB effects/color/brightness/speed; TFT clock and image
@@ -65,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Crate split into a library plus `ak820ctl` and `ak820ctl-gui` binaries;
+- Crate split into a library plus CLI (`ak820ctl`) and GUI (`ak820-linux`) binaries;
   the CLI build pulls no GUI dependencies.
 - Release profile now uses `opt-level = "s"`, `lto = true`,
   `codegen-units = 1`, `strip = true`.
@@ -106,4 +132,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - udev rule for unprivileged hidraw access (`udev/99-ajazz-ak820-pro.rules`).
 - Unit tests for wire-framing, lighting and clock payload builders.
 
-[0.1.0]: https://github.com/Atom-66/ak820ctl/releases/tag/v0.1.0
+[0.3.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.3.0
+[0.1.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.1.0

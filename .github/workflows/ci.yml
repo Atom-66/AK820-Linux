@@ -64,16 +64,16 @@ jobs:
       - name: Verify binaries
         run: |
           ./target/release/ak820ctl --version
-          ./target/release/ak820ctl-gui --version
-          file target/release/ak820ctl target/release/ak820ctl-gui
+          ./target/release/ak820-linux --version
+          file target/release/ak820ctl target/release/ak820-linux
 
       - name: GUI smoke test (headless Xvfb)
         run: |
           set +e
-          timeout 5 xvfb-run -a -s "-screen 0 1100x820x24" ./target/release/ak820ctl-gui > /tmp/ak820-gui.log 2>&1
+          timeout 5 xvfb-run -a -s "-screen 0 1100x820x24" ./target/release/ak820-linux > /tmp/ak820-linux-gui.log 2>&1
           rc=$?
           set -e
-          cat /tmp/ak820-gui.log
+          cat /tmp/ak820-linux-gui.log
           test "$rc" -eq 124
 
       - name: Validate installer and website
@@ -91,11 +91,18 @@ jobs:
           VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
           test -n "$VERSION"
           grep -qx "pkgver=${VERSION}" packaging/arch/PKGBUILD
-          grep -qx "Version:        ${VERSION}" packaging/fedora/ak820ctl.spec
+          grep -qx "Version:        ${VERSION}" packaging/fedora/ak820-linux.spec
           grep -qx "Version: ${VERSION}" packaging/debian/control
           grep -q "^## \[${VERSION}\]" CHANGELOG.md
-          grep -q "ak820ctl ${VERSION}" website/index.html
-          grep -q "ak820ctl ${VERSION}" website/pl/index.html
+          grep -qx "Name=AK820-Linux" packaging/ak820-linux.desktop
+          grep -qx "Exec=ak820-linux" packaging/ak820-linux.desktop
+          grep -qx "Icon=ak820-linux" packaging/ak820-linux.desktop
+          for size in 16 24 32 48 64 128 192 256 512; do
+            test -s "packaging/icons/ak820-linux-${size}.png"
+          done
+          test -s packaging/ak820-linux.svg
+          grep -q "AK820-Linux ${VERSION}" website/index.html
+          grep -q "AK820-Linux ${VERSION}" website/pl/index.html
           grep -q "releases/download/v${VERSION}/" website/index.html
           grep -q "releases/download/v${VERSION}/" website/pl/index.html
           echo "Version ${VERSION} consistent across sources"

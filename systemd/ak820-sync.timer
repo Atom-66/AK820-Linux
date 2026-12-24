@@ -1,6 +1,6 @@
 [Unit]
-Description=Periodic Ajazz AK820 Pro sync (TFT clock, lighting)
-Documentation=https://github.com/Atom-66/ak820ctl
+Description=AK820-Linux: periodic Ajazz AK820 Pro sync (TFT clock, lighting)
+Documentation=https://github.com/Atom-66/AK820-Linux
 
 [Timer]
 OnStartupSec=5s

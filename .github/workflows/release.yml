@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
           grep -qx "pkgver=${VERSION}" packaging/arch/PKGBUILD
-          grep -qx "Version:        ${VERSION}" packaging/fedora/ak820ctl.spec
+          grep -qx "Version:        ${VERSION}" packaging/fedora/ak820-linux.spec
           grep -qx "Version: ${VERSION}" packaging/debian/control
           grep -q "^## \[${VERSION}\]" CHANGELOG.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -83,7 +83,7 @@ jobs:
           cargo build --release
           cargo build --release --features gui
           ./target/release/ak820ctl --version
-          ./target/release/ak820ctl-gui --version
+          ./target/release/ak820-linux --version
 
       - name: Assemble tarball and Debian package
         shell: bash
@@ -100,11 +100,11 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           mkdir -p rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cp "release-assets/ak820ctl-${VERSION}-x86_64-linux.tar.gz" rpmbuild/SOURCES/
-          cp packaging/fedora/ak820ctl.spec rpmbuild/SPECS/
-          rpmbuild -bb --define "_topdir $PWD/rpmbuild" rpmbuild/SPECS/ak820ctl.spec
-          cp "rpmbuild/RPMS/x86_64/ak820ctl-${VERSION}-1.x86_64.rpm" release-assets/
-          ls -lh release-assets/ak820ctl-${VERSION}-1.x86_64.rpm
+          cp "release-assets/ak820-linux-${VERSION}-x86_64-linux.tar.gz" rpmbuild/SOURCES/
+          cp packaging/fedora/ak820-linux.spec rpmbuild/SPECS/
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" rpmbuild/SPECS/ak820-linux.spec
+          cp "rpmbuild/RPMS/x86_64/ak820-linux-${VERSION}-1.x86_64.rpm" release-assets/
+          ls -lh release-assets/ak820-linux-${VERSION}-1.x86_64.rpm
 
       - name: Build Arch package (.pkg.tar.zst)
         shell: bash
@@ -120,26 +120,29 @@ jobs:
               mkdir -p /build /tmp/out
               cp /src/packaging/arch/PKGBUILD /build/PKGBUILD
               sed -i "s/^pkgver=.*/pkgver=${VERSION}/" /build/PKGBUILD
-              cp "/src/release-assets/ak820ctl-${VERSION}-x86_64-linux.tar.gz" /build/
+              cp "/src/release-assets/ak820-linux-${VERSION}-x86_64-linux.tar.gz" /build/
               chown -R builder /build /tmp/out
               su builder -c "cd /build && PKGDEST=/tmp/out makepkg --nodeps --noconfirm --skipinteg"
-              pkgfile=$(ls /tmp/out/ak820ctl-${VERSION}-*.pkg.tar.zst | head -n1)
+              pkgfile=$(ls /tmp/out/ak820-linux-${VERSION}-*.pkg.tar.zst | head -n1)
               bsdtar -tf "$pkgfile" | grep -qx "usr/bin/ak820ctl"
-              bsdtar -tf "$pkgfile" | grep -qx "usr/bin/ak820ctl-gui"
+              bsdtar -tf "$pkgfile" | grep -qx "usr/bin/ak820-linux"
               bsdtar -tf "$pkgfile" | grep -qx "usr/lib/udev/rules.d/99-ajazz-ak820-pro.rules"
               bsdtar -tf "$pkgfile" | grep -qx "usr/lib/systemd/user/ak820-sync.timer"
+              bsdtar -tf "$pkgfile" | grep -qx "usr/lib/systemd/user-preset/90-ak820-linux.preset"
+              bsdtar -tf "$pkgfile" | grep -qx "usr/share/applications/ak820-linux.desktop"
+              bsdtar -tf "$pkgfile" | grep -qx "usr/share/icons/hicolor/256x256/apps/ak820-linux.png"
               cp "$pkgfile" /out/
               chmod 644 /out/*.pkg.tar.zst
             '
-          ls -lh release-assets/ak820ctl-*.pkg.tar.zst
+          ls -lh release-assets/ak820-linux-*.pkg.tar.zst
 
       - name: Source archive and license
         shell: bash
         run: |
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
-          git archive --format=tar.gz --prefix="ak820ctl-${VERSION}/" \
-            -o "release-assets/ak820ctl-${VERSION}-src.tar.gz" HEAD
+          git archive --format=tar.gz --prefix="ak820-linux-${VERSION}/" \
+            -o "release-assets/ak820-linux-${VERSION}-src.tar.gz" HEAD
           cp LICENSE release-assets/
 
       - name: Verify packaged artifacts
@@ -152,20 +155,22 @@ jobs:
           trap 'rm -rf "$TMP"' EXIT
 
           echo "== Debian package =="
-          DEB="release-assets/ak820ctl_${VERSION}_amd64.deb"
+          DEB="release-assets/ak820-linux_${VERSION}_amd64.deb"
           dpkg-deb -x "$DEB" "$TMP/deb"
           test -x "$TMP/deb/usr/bin/ak820ctl"
-          test -x "$TMP/deb/usr/bin/ak820ctl-gui"
+          test -x "$TMP/deb/usr/bin/ak820-linux"
           test -f "$TMP/deb/usr/lib/udev/rules.d/99-ajazz-ak820-pro.rules"
           test -f "$TMP/deb/usr/lib/systemd/user/ak820-sync.service"
           test -f "$TMP/deb/usr/lib/systemd/user/ak820-sync.timer"
-          test -f "$TMP/deb/usr/share/applications/ak820ctl-gui.desktop"
-          test -f "$TMP/deb/usr/share/icons/hicolor/scalable/apps/ak820ctl.svg"
+          test -f "$TMP/deb/usr/lib/systemd/user-preset/90-ak820-linux.preset"
+          test -f "$TMP/deb/usr/share/applications/ak820-linux.desktop"
+          test -f "$TMP/deb/usr/share/icons/hicolor/scalable/apps/ak820-linux.svg"
+          test -f "$TMP/deb/usr/share/icons/hicolor/256x256/apps/ak820-linux.png"
           [[ "$("$TMP/deb/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
-          [[ "$("$TMP/deb/usr/bin/ak820ctl-gui" --version)" == "ak820ctl-gui ${VERSION}" ]]
+          [[ "$("$TMP/deb/usr/bin/ak820-linux" --version)" == "ak820-linux ${VERSION}" ]]
 
           echo "== Fedora RPM =="
-          RPM="$PWD/release-assets/ak820ctl-${VERSION}-1.x86_64.rpm"
+          RPM="$PWD/release-assets/ak820-linux-${VERSION}-1.x86_64.rpm"
           RPM_META=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$RPM")
           echo "$RPM_META"
           set +e
@@ -174,23 +179,26 @@ jobs:
           set -e
           echo "rpm2cpio rc=$RPM_RC"
           test -x "$TMP/rpm/usr/bin/ak820ctl"
-          test -x "$TMP/rpm/usr/bin/ak820ctl-gui"
+          test -x "$TMP/rpm/usr/bin/ak820-linux"
           test -f "$TMP/rpm/usr/lib/udev/rules.d/99-ajazz-ak820-pro.rules"
           test -f "$TMP/rpm/usr/lib/systemd/user/ak820-sync.timer"
+          test -f "$TMP/rpm/usr/share/applications/ak820-linux.desktop"
+          test -f "$TMP/rpm/usr/share/icons/hicolor/256x256/apps/ak820-linux.png"
           [[ "$("$TMP/rpm/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
+          [[ "$("$TMP/rpm/usr/bin/ak820-linux" --version)" == "ak820-linux ${VERSION}" ]]
 
           echo "== Generic tarball =="
-          tar -xzf "release-assets/ak820ctl-${VERSION}-x86_64-linux.tar.gz" -C "$TMP"
-          test -x "$TMP/ak820ctl-${VERSION}/usr/bin/ak820ctl"
-          test -x "$TMP/ak820ctl-${VERSION}/usr/bin/ak820ctl-gui"
-          [[ "$("$TMP/ak820ctl-${VERSION}/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
+          tar -xzf "release-assets/ak820-linux-${VERSION}-x86_64-linux.tar.gz" -C "$TMP"
+          test -x "$TMP/ak820-linux-${VERSION}/usr/bin/ak820ctl"
+          test -x "$TMP/ak820-linux-${VERSION}/usr/bin/ak820-linux"
+          [[ "$("$TMP/ak820-linux-${VERSION}/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
 
           echo "== Source archive =="
-          tar -xzf "release-assets/ak820ctl-${VERSION}-src.tar.gz" -C "$TMP"
-          grep -qx "version = \"${VERSION}\"" "$TMP/ak820ctl-${VERSION}/Cargo.toml"
-          test -f "$TMP/ak820ctl-${VERSION}/install.sh"
-          test -f "$TMP/ak820ctl-${VERSION}/website/install.sh"
-          cmp "$TMP/ak820ctl-${VERSION}/install.sh" "$TMP/ak820ctl-${VERSION}/website/install.sh"
+          tar -xzf "release-assets/ak820-linux-${VERSION}-src.tar.gz" -C "$TMP"
+          grep -qx "version = \"${VERSION}\"" "$TMP/ak820-linux-${VERSION}/Cargo.toml"
+          test -f "$TMP/ak820-linux-${VERSION}/install.sh"
+          test -f "$TMP/ak820-linux-${VERSION}/website/install.sh"
+          cmp "$TMP/ak820-linux-${VERSION}/install.sh" "$TMP/ak820-linux-${VERSION}/website/install.sh"
 
       - name: Generate checksums and Ed25519 signature
         shell: bash
@@ -245,6 +253,6 @@ jobs:
           } > "$NOTES_FILE"
           cat "$NOTES_FILE"
           gh release create "$TAG" release-assets/* \
-            --title "ak820ctl $VERSION" \
+            --title "AK820-Linux $VERSION" \
             --notes-file "$NOTES_FILE" \
             --verify-tag

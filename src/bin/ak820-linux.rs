@@ -1,4 +1,4 @@
-//! `ak820ctl-gui` — lightweight native egui frontend for the Ajazz AK820 Pro.
+//! `ak820-linux` — lightweight native egui frontend for the Ajazz AK820 Pro (AK820-Linux).
 //!
 //! Built only with `--features gui`; it shares the protocol, device and
 //! profile code with the CLI. Closing the window ends the process and frees
@@ -7,15 +7,34 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use ak820ctl::apply;
-use ak820ctl::config::Config;
-use ak820ctl::device;
-use ak820ctl::protocol::{
+use ak820_linux::apply;
+use ak820_linux::config::Config;
+use ak820_linux::device;
+use ak820_linux::protocol::{
     self, lighting_sequence, time_sequence, DateTime, Frame, Rgb, LIGHT_MODES, TFT_SLOT_MAX,
 };
 use eframe::egui;
 
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 128, 0);
+const APP_ICON_PNG: &[u8] = include_bytes!("../../packaging/icons/ak820-linux-256.png");
+
+fn load_icon() -> Option<egui::IconData> {
+    let image = image::load_from_memory(APP_ICON_PNG).ok()?.to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    })
+}
+
+fn load_icon_texture(ctx: &egui::Context, icon: &egui::IconData) -> egui::TextureHandle {
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [icon.width as usize, icon.height as usize],
+        &icon.rgba,
+    );
+    ctx.load_texture("ak820-linux-icon", image, egui::TextureOptions::LINEAR)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -201,6 +220,7 @@ const KEY_ROWS: [&[KeyDef]; 6] = [
 const ROW_UNITS: f32 = 16.0;
 
 struct GuiApp {
+    icon_texture: Option<egui::TextureHandle>,
     config_path: PathBuf,
     config: Config,
     saved_config: Config,
@@ -222,11 +242,14 @@ struct GuiApp {
 impl GuiApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let config_path = Config::default_path();
-        let (config, load_error) = match Config::load_or_default(&config_path) {
-            Ok(config) => (config, None),
+        let (config, load_error) = match Config::load_migrating(&config_path) {
+            Ok(Some(config)) => (config, None),
+            Ok(None) => (Config::default(), None),
             Err(error) => (Config::default(), Some(error)),
         };
+        let icon_texture = load_icon().map(|icon| load_icon_texture(&cc.egui_ctx, &icon));
         let mut app = Self {
+            icon_texture,
             config_path,
             saved_config: config.clone(),
             config,
@@ -394,7 +417,13 @@ impl GuiApp {
         egui::Panel::top("top").show(root_ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.heading("AK820 Pro");
+                if let Some(texture) = &self.icon_texture {
+                    ui.add(
+                        egui::Image::new((texture.id(), egui::vec2(24.0, 24.0)))
+                            .maintain_aspect_ratio(true),
+                    );
+                }
+                ui.heading("AK820-Linux");
                 ui.separator();
                 for tab in Tab::ALL {
                     if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
@@ -1002,28 +1031,33 @@ impl eframe::App for GuiApp {
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--version" || arg == "-V") {
-        println!("ak820ctl-gui {}", env!("CARGO_PKG_VERSION"));
+        println!("ak820-linux {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!(
-            "ak820ctl-gui {}\n\n\
-             Native GUI for the Ajazz AK820 Pro (backlight, TFT clock, profile, systemd sync).\n\
-             Usage: ak820ctl-gui [--version] [--help]\n\
-             Profile: ~/.config/ak820ctl/config.toml (override with AK820CTL_CONFIG).",
+            "ak820-linux {}\n\n\
+             AK820-Linux native GUI for the Ajazz AK820 Pro (backlight, TFT clock, profile, systemd sync).\n\
+             Usage: ak820-linux [--version] [--help]\n\
+             Profile: ~/.config/ak820-linux/config.toml (override with AK820LINUX_CONFIG).",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(());
     }
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("AK820-Linux")
+        .with_app_id("ak820-linux")
+        .with_inner_size([1000.0, 760.0])
+        .with_min_inner_size([760.0, 560.0]);
+    if let Some(icon) = load_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("AK820 Pro — ak820ctl")
-            .with_inner_size([1000.0, 760.0])
-            .with_min_inner_size([760.0, 560.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
-        "ak820ctl-gui",
+        "ak820-linux",
         options,
         Box::new(|cc| Ok(Box::new(GuiApp::new(cc)))),
     )

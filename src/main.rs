@@ -1,8 +1,8 @@
-//! `ak820ctl` — small Linux CLI for the Ajazz AK820 Pro.
+//! `ak820ctl` — small Linux CLI for the Ajazz AK820 Pro (AK820-Linux).
 
 use std::path::PathBuf;
 
-use ak820ctl::{apply, config::Config, device, protocol};
+use ak820_linux::{apply, config::Config, device, protocol};
 use clap::{Parser, Subcommand};
 
 use protocol::{time_sequence, DateTime, Rgb};
@@ -11,7 +11,7 @@ use protocol::{time_sequence, DateTime, Rgb};
 #[command(
     name = "ak820ctl",
     version,
-    about = "Control Ajazz AK820 Pro backlight and TFT clock over USB HID",
+    about = "AK820-Linux: control Ajazz AK820 Pro backlight and TFT clock over USB HID",
     long_about = None
 )]
 struct Cli {
@@ -23,7 +23,7 @@ struct Cli {
     #[arg(long, global = true, value_name = "PATH")]
     device: Option<String>,
 
-    /// Profile path (default: ~/.config/ak820ctl/config.toml, or $AK820CTL_CONFIG)
+    /// Profile path (default: ~/.config/ak820-linux/config.toml, or $AK820LINUX_CONFIG)
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<PathBuf>,
 
@@ -81,7 +81,10 @@ fn run(cli: Cli) -> Result<(), String> {
         config: config_path,
         command,
     } = cli;
-    let config_path = config_path.unwrap_or_else(Config::default_path);
+    let (config_path, default_config) = match config_path {
+        Some(path) => (path, false),
+        None => (Config::default_path(), true),
+    };
     let api = device::api()?;
     let interfaces = device::find_interfaces(&api);
 
@@ -105,7 +108,12 @@ fn run(cli: Cli) -> Result<(), String> {
             emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
         }
         Command::Apply => {
-            let frames = match Config::load(&config_path)? {
+            let loaded = if default_config {
+                Config::load_migrating(&config_path)?
+            } else {
+                Config::load(&config_path)?
+            };
+            let frames = match loaded {
                 Some(config) => {
                     if !dry_run && !config.time_sync {
                         eprintln!(

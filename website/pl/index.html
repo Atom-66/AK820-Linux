@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>ak820ctl — sterowanie Ajazz AK820 Pro na Linux</title>
+<title>AK820-Linux — sterowanie Ajazz AK820 Pro na Linux</title>
 <meta name="description" content="Lekki CLI i natywne GUI dla Ajazz AK820 Pro: podświetlenie RGB, zegar TFT, wspólny profil config.toml oraz synchronizacja udev/systemd bez stałego demona." />
 <meta name="robots" content="noindex, nofollow" />
 <meta name="color-scheme" content="dark" />
@@ -13,26 +13,26 @@
 <link rel="alternate" hreflang="pl" href="https://ak820.atomicmc.pl/pl/" />
 <link rel="alternate" hreflang="x-default" href="https://ak820.atomicmc.pl/" />
 <meta property="og:type" content="website" />
-<meta property="og:site_name" content="ak820ctl" />
-<meta property="og:title" content="ak820ctl — sterowanie Ajazz AK820 Pro na Linux" />
+<meta property="og:site_name" content="AK820-Linux" />
+<meta property="og:title" content="AK820-Linux — sterowanie Ajazz AK820 Pro na Linux" />
 <meta property="og:description" content="Podświetlenie RGB, zegar TFT, wspólny profil i synchronizacja udev/systemd bez demona dla Ajazz AK820 Pro. Natywne CLI i GUI w Rust." />
 <meta property="og:url" content="https://ak820.atomicmc.pl/pl/" />
 <meta property="og:locale" content="pl_PL" />
 <meta property="og:locale:alternate" content="en_US" />
-<meta property="og:image" content="https://ak820.atomicmc.pl/og-image.png" />
+<meta property="og:image" content="https://ak820.atomicmc.pl/og-image.png?v=2" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="ak820ctl — sterowanie Ajazz AK820 Pro na Linux" />
+<meta property="og:image:alt" content="AK820-Linux — sterowanie Ajazz AK820 Pro na Linux" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="ak820ctl — sterowanie Ajazz AK820 Pro na Linux" />
+<meta name="twitter:title" content="AK820-Linux — sterowanie Ajazz AK820 Pro na Linux" />
 <meta name="twitter:description" content="Podświetlenie RGB, zegar TFT, wspólny profil i synchronizacja udev/systemd bez demona dla Ajazz AK820 Pro." />
-<meta name="twitter:image" content="https://ak820.atomicmc.pl/og-image.png" />
-<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-<link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png" />
-<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
-<link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png" />
-<link rel="icon" href="/favicon.ico" sizes="any" />
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+<meta name="twitter:image" content="https://ak820.atomicmc.pl/og-image.png?v=2" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
+<link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png?v=2" />
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png?v=2" />
+<link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png?v=2" />
+<link rel="icon" href="/favicon.ico?v=2" sizes="any" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <script>document.documentElement.classList.add("js");</script>
 <style>
 @font-face{
@@ -197,9 +197,9 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 <a class="skip" href="#main">Przejdź do treści</a>
 <header class="site-header">
   <div class="bar">
-    <a class="brand" href="/pl/" aria-label="ak820ctl — strona główna">
-      <img src="/logo.svg" width="32" height="32" alt="" />
-      ak820ctl
+    <a class="brand" href="/pl/" aria-label="AK820-Linux — strona główna">
+      <img src="/logo.svg?v=2" width="32" height="32" alt="" />
+      AK820-Linux
     </a>
     <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="primary-nav" aria-label="Otwórz nawigację">☰</button>
     <nav class="nav" id="primary-nav" aria-label="Główna">
@@ -208,7 +208,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <a href="#install">Instalacja</a>
       <a href="#download">Pobieranie</a>
       <a href="#faq">FAQ</a>
-      <a class="nav-cta" href="https://github.com/Atom-66/ak820ctl" rel="noopener">GitHub</a>
+      <a class="nav-cta" href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
       <span class="lang-switch" aria-label="Język">
         <a href="/" lang="en" hreflang="en">EN</a>
         <a href="/pl/" lang="pl" hreflang="pl" aria-current="true">PL</a>
@@ -225,7 +225,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <h1>Podświetlenie, zegar TFT i synchronizacja w tle dla AK820 Pro.</h1>
       <p class="lead">Minimalne CLI i natywne GUI egui korzystające ze wspólnego pliku <code class="inline-code">config.toml</code>. Bez Electrona i bez stałego demona: udev oraz timer użytkownika systemd pilnują zegara TFT, a reszta działa tylko wtedy, gdy ją uruchomisz.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/Atom-66/ak820ctl/releases/latest" rel="noopener">Pobierz v0.2.3</a>
+        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Pobierz v0.3.0</a>
         <a class="btn" href="#install">Instalacja jedną komendą</a>
         <a class="btn" href="#download">Wszystkie pakiety</a>
       </div>
@@ -243,7 +243,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
         <pre class="code-block"><span class="c"># jedna komenda, weryfikuje podpisane sumy kontrolne</span>
 <span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
 
-<span class="c"># deinstalacja (zostawia ~/.config/ak820ctl)</span>
+<span class="c"># deinstalacja (zostawia ~/.config/ak820-linux)</span>
 <span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
 
 <span class="c"># deinstalacja z usunięciem konfiguracji</span>
@@ -269,7 +269,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <article class="card">
         <span class="mono">Wspólny profil</span>
         <h3>Jeden config.toml</h3>
-        <p><code class="inline-code">~/.config/ak820ctl/config.toml</code> obsługuje CLI, GUI, usługę systemd i trigger udev. Pola są walidowane, zapis atomowy, konfiguracja przetrwa aktualizacje.</p>
+        <p><code class="inline-code">~/.config/ak820-linux/config.toml</code> obsługuje CLI, GUI, usługę systemd i trigger udev. Pola są walidowane, zapis atomowy, konfiguracja przetrwa aktualizacje.</p>
       </article>
       <article class="card">
         <span class="mono">Synchronizacja w tle</span>
@@ -294,11 +294,11 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     </div>
     <div class="shots">
       <figure>
-        <img src="/shots/lighting.png" width="1000" height="760" alt="GUI ak820ctl, zakładka Podświetlenie z wyborem efektu, kolorem i suwakami jasności, prędkości i kierunku" loading="lazy" />
+        <img src="/shots/lighting.png?v=2" width="1000" height="760" alt="GUI ak820-linux, zakładka Podświetlenie z wyborem efektu, kolorem i suwakami jasności, prędkości i kierunku" loading="lazy" />
         <figcaption>Zakładka Podświetlenie: efekt, kolor HEX/RGB, tryb koloru i suwaki — zapis do wspólnego profilu.</figcaption>
       </figure>
       <figure>
-        <img src="/shots/keys.png" width="1000" height="760" alt="GUI ak820ctl, zakładka Klawisze z siatką klawiatury 75% i mapowaniem CapsLock" loading="lazy" />
+        <img src="/shots/keys.png?v=2" width="1000" height="760" alt="GUI ak820-linux, zakładka Klawisze z siatką klawiatury 75% i mapowaniem CapsLock" loading="lazy" />
         <figcaption>Zakładka Klawisze: siatka 75% (82 klawisze + pokrętło) oraz lokalne wpisy mapowania w profilu.</figcaption>
       </figure>
     </div>
@@ -326,7 +326,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <div class="sync-step">
         <span class="num">03 · na żądanie</span>
         <h3>GUI działa tylko otwarte</h3>
-        <p>Uruchom <code class="inline-code">ak820ctl-gui</code> z menu lub terminala, aby zmienić światło czy profil. Zamknięcie okna kończy proces i zwalnia całą pamięć.</p>
+        <p>Uruchom <code class="inline-code">ak820-linux</code> z menu lub terminala, aby zmienić światło czy profil. Zamknięcie okna kończy proces i zwalnia całą pamięć.</p>
       </div>
     </div>
   </div>
@@ -357,7 +357,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 
 <span class="c"># Sprawdzenie wersji i uruchomienie GUI</span>
 <span class="p">$</span> ak820ctl --version
-<span class="p">$</span> ak820ctl-gui</pre>
+<span class="p">$</span> ak820-linux</pre>
       </div>
       <p class="install-note">Po instalacji timer <code class="inline-code">ak820-sync.timer</code> jest włączony i uruchomiony automatycznie. Sprawdź go komendą <code class="inline-code">systemctl --user list-timers ak820-sync.timer</code>.</p>
     </div>
@@ -369,17 +369,17 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     <div class="section-head">
       <span class="eyebrow">Pobieranie</span>
       <h2>Bezpośrednie pakiety z GitHub Releases.</h2>
-      <p class="lead">Wersja 0.2.3. Sumy kontrolne są podpisane kluczem wydania Atom-66; pakiety do ręcznej instalacji pozostają dostępne obok instalatora jednokomendowego.</p>
+      <p class="lead">Wersja 0.3.0. Sumy kontrolne są podpisane kluczem wydania Atom-66; pakiety do ręcznej instalacji pozostają dostępne obok instalatora jednokomendowego.</p>
     </div>
     <div class="download-grid">
       <div class="asset-list">
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/ak820ctl-0.2.3-1-x86_64.pkg.tar.zst"><b>Pakiet Arch / Garuda</b><span>.pkg.tar.zst ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/ak820ctl_0.2.3_amd64.deb"><b>Pakiet Debian / Ubuntu</b><span>.deb ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/ak820ctl-0.2.3-1.x86_64.rpm"><b>Pakiet Fedora</b><span>.rpm ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/ak820ctl-0.2.3-x86_64-linux.tar.gz"><b>Ogólne binaria Linux</b><span>.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/ak820ctl-0.2.3-src.tar.gz"><b>Archiwum źródeł</b><span>src.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/SHA256SUMS"><b>Sumy kontrolne</b><span>SHA256SUMS ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/SHA256SUMS.sig"><b>Podpis Ed25519</b><span>SHA256SUMS.sig ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-1-x86_64.pkg.tar.zst"><b>Pakiet Arch / Garuda</b><span>.pkg.tar.zst ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux_0.3.0_amd64.deb"><b>Pakiet Debian / Ubuntu</b><span>.deb ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-1.x86_64.rpm"><b>Pakiet Fedora</b><span>.rpm ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-x86_64-linux.tar.gz"><b>Ogólne binaria Linux</b><span>.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-src.tar.gz"><b>Archiwum źródeł</b><span>src.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/SHA256SUMS"><b>Sumy kontrolne</b><span>SHA256SUMS ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/SHA256SUMS.sig"><b>Podpis Ed25519</b><span>SHA256SUMS.sig ↓</span></a>
       </div>
       <div class="download-aside">
         <div class="card">
@@ -422,7 +422,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       </details>
       <details>
         <summary>Czy jest deinstalator?</summary>
-        <p>Tak: <code class="inline-code">curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall</code> usuwa pakiet i timer, zostawiając <code class="inline-code">~/.config/ak820ctl</code>. Dodaj <code class="inline-code">--purge</code>, aby usunąć także konfigurację.</p>
+        <p>Tak: <code class="inline-code">curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall</code> usuwa pakiet i timer, zostawiając <code class="inline-code">~/.config/ak820-linux</code>. Dodaj <code class="inline-code">--purge</code>, aby usunąć także konfigurację.</p>
       </details>
     </div>
   </div>
@@ -431,10 +431,10 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 
 <footer>
   <div class="wrap footer-row">
-    <span>ak820ctl 0.2.3 · GPL-3.0-or-later · implementacja Rust clean-room</span>
+    <span>AK820-Linux 0.3.0 · GPL-3.0-or-later · implementacja Rust clean-room</span>
     <div class="footer-links">
-      <a href="https://github.com/Atom-66/ak820ctl" rel="noopener">GitHub</a>
-      <a href="https://github.com/Atom-66/ak820ctl/releases" rel="noopener">Wydania</a>
+      <a href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
+      <a href="https://github.com/Atom-66/AK820-Linux/releases" rel="noopener">Wydania</a>
       <a href="/install.sh">install.sh</a>
       <a href="https://atomicmc.pl" rel="noopener">atomicmc.pl</a>
     </div>

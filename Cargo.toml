@@ -1,13 +1,15 @@
 [package]
-name = "ak820ctl"
-version = "0.2.3"
+name = "ak820-linux"
+version = "0.3.0"
 edition = "2021"
-description = "Control Ajazz AK820 Pro backlight and TFT clock over USB HID"
+description = "AK820-Linux — control Ajazz AK820 Pro backlight and TFT clock over USB HID"
 license = "GPL-3.0-or-later"
 readme = "README.md"
+homepage = "https://ak820.atomicmc.pl"
+repository = "https://github.com/Atom-66/AK820-Linux"
 
 [lib]
-name = "ak820ctl"
+name = "ak820_linux"
 path = "src/lib.rs"
 
 [[bin]]
@@ -15,8 +17,8 @@ name = "ak820ctl"
 path = "src/main.rs"
 
 [[bin]]
-name = "ak820ctl-gui"
-path = "src/bin/ak820ctl-gui.rs"
+name = "ak820-linux"
+path = "src/bin/ak820-linux.rs"
 required-features = ["gui"]
 
 [features]

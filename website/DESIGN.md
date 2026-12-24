@@ -1,4 +1,4 @@
-# ak820ctl website design system
+# AK820-Linux website design system
 
 Static, self-contained `website/` directory (no build step, no node/npm, no external
 requests). Follows the shared **Atomic Visual System v3 — "Matte Technical"**
@@ -62,11 +62,11 @@ in sync). Token names match the shared v3 contract.
 - **Cards:** `.card`, `.note`, `.sync-step`, `.asset` — 8px radius, 1 px border,
   surface fill; no shadows, gradients, glass or pill radii.
 - **Screenshots:** `shots/lighting.png` and `shots/keys.png` are genuine captures
-  of the real `ak820ctl-gui` window under Xvfb (`1000×760`), never mockups. Keep
+  of the real `ak820-linux` window under Xvfb (`1000×760`), never mockups. Keep
   their width/height attributes and captions accurate in both languages.
 - **Language:** `/` (EN) and `/pl/` (PL) keep exactly the same section ids
   (`top`, `features`, `sync`, `install`, `download`, `faq`) and matching content.
-- **Downloads:** every link points at the pinned `v0.2.3` GitHub Release assets
+- **Downloads:** every link points at the pinned `v0.3.0` GitHub Release assets
   (Arch `.pkg.tar.zst`, Debian `.deb`, Fedora `.rpm`, generic tarball, source
   archive, `SHA256SUMS`, `SHA256SUMS.sig`).
 

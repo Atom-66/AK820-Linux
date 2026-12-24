@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic static checker for the ak820ctl website.
+"""Deterministic static checker for the AK820-Linux website.
 
 Stdlib only. Run from the website directory:
 
@@ -143,7 +143,7 @@ def main() -> int:
                 if not re.search(
                     r"""<meta\s+(?:property|name)=["']"""
                     + re.escape(meta)
-                    + r"""["']\s+content=["']https://ak820\.atomicmc\.pl/og-image\.png["']""",
+                    + r"""["']\s+content=["']https://ak820\.atomicmc\.pl/og-image\.png(?:\?v=[0-9]+)?["']""",
                     text,
                     re.I,
                 ):
@@ -152,7 +152,7 @@ def main() -> int:
                 errors.append(f"{rel}: missing one-command install command")
             if 'href="/install.sh"' not in text:
                 errors.append(f"{rel}: missing root-relative link to /install.sh")
-            if "https://github.com/Atom-66/ak820ctl/releases/download/v0.2.3/" not in text:
+            if "https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/" not in text:
                 errors.append(f"{rel}: missing v0.2.3 release download links")
 
         for match in ATTR_RE.finditer(text):
@@ -248,14 +248,19 @@ def main() -> int:
     install = ROOT / "install.sh"
     if install.is_file():
         itext = read(install)
-        if "Atom-66/ak820ctl" not in itext:
+        if "Atom-66/AK820-Linux" not in itext:
             errors.append("install.sh: missing repository reference")
         if "BEGIN PUBLIC KEY" not in itext:
             errors.append("install.sh: missing embedded Ed25519 public key")
-        if "ak820ctl-${VERSION}-1-x86_64.pkg.tar.zst" not in itext.replace("%s", "${VERSION}"):
-            # asset names are built with printf placeholders
-            if "ak820ctl-%s-1-x86_64.pkg.tar.zst" not in itext:
-                errors.append("install.sh: missing Arch package asset template")
+        config_ok = "ak820-linux" in itext and "ak820ctl" in itext
+        if not config_ok:
+            errors.append("install.sh: missing AK820-Linux/ak820ctl names")
+        if "ak820-linux-%s-1-x86_64.pkg.tar.zst" not in itext:
+            errors.append("install.sh: missing Arch package asset template")
+        if "ak820-linux_%s_amd64.deb" not in itext:
+            errors.append("install.sh: missing Debian package asset template")
+        if "ak820-linux-%s-1.x86_64.rpm" not in itext:
+            errors.append("install.sh: missing Fedora package asset template")
 
     if errors:
         print(f"FAILED ({len(errors)} error(s)):")
@@ -266,7 +271,7 @@ def main() -> int:
     files = [p for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts]
     total_bytes = sum(p.stat().st_size for p in files)
     shots = sorted(p.name for p in (ROOT / "shots").glob("*.png")) if (ROOT / "shots").is_dir() else []
-    print("OK — ak820ctl website passed all checks")
+    print("OK — AK820-Linux website passed all checks")
     print(f"  pages checked: {len(html_files)} ({', '.join(html_files)})")
     print(f"  local href/src links checked: {link_count}")
     print(f"  section ids: {', '.join(sorted(section_ids.get('index.html', set())))}")

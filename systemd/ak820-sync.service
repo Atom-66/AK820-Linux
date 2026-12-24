@@ -1,6 +1,6 @@
 [Unit]
-Description=Ajazz AK820 Pro TFT clock and lighting sync
-Documentation=https://github.com/Atom-66/ak820ctl
+Description=AK820-Linux: Ajazz AK820 Pro TFT clock and lighting sync
+Documentation=https://github.com/Atom-66/AK820-Linux
 
 [Service]
 Type=oneshot

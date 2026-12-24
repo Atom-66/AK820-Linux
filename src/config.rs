@@ -1,7 +1,7 @@
-//! Shared profile configuration (`~/.config/ak820ctl/config.toml`).
+//! Shared profile configuration (`~/.config/ak820-linux/config.toml`).
 //!
 //! The same file is read by the CLI (`ak820ctl apply`), the `systemd --user`
-//! oneshot service and the optional `ak820ctl-gui` frontend.
+//! oneshot service and the optional `ak820-linux` GUI frontend.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,7 +17,13 @@ use crate::protocol::{
 
 /// Environment variable overriding the profile path (handy for tests and
 /// alternative profiles).
-pub const CONFIG_ENV: &str = "AK820CTL_CONFIG";
+pub const CONFIG_ENV: &str = "AK820LINUX_CONFIG";
+
+/// Legacy environment variable kept for compatibility with pre-0.3 scripts.
+pub const LEGACY_CONFIG_ENV: &str = "AK820CTL_CONFIG";
+
+/// Directory name used by versions before the AK820-Linux rename.
+pub const LEGACY_CONFIG_DIR: &str = "ak820ctl";
 
 /// TFT screen settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,16 +99,8 @@ impl fmt::Display for ValidationError {
 impl std::error::Error for ValidationError {}
 
 impl Config {
-    /// Default profile location: `$AK820CTL_CONFIG`, else
-    /// `$XDG_CONFIG_HOME/ak820ctl/config.toml`, else
-    /// `$HOME/.config/ak820ctl/config.toml`.
-    pub fn default_path() -> PathBuf {
-        if let Some(path) = std::env::var_os(CONFIG_ENV) {
-            if !path.is_empty() {
-                return PathBuf::from(path);
-            }
-        }
-        let base = std::env::var_os("XDG_CONFIG_HOME")
+    fn config_base() -> PathBuf {
+        std::env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
@@ -110,8 +108,45 @@ impl Config {
                     .filter(|value| !value.is_empty())
                     .map(|home| PathBuf::from(home).join(".config"))
             })
-            .unwrap_or_else(|| PathBuf::from(".config"));
-        base.join("ak820ctl").join("config.toml")
+            .unwrap_or_else(|| PathBuf::from(".config"))
+    }
+
+    /// Default profile location: `$AK820LINUX_CONFIG` (or legacy
+    /// `$AK820CTL_CONFIG`), else `$XDG_CONFIG_HOME/ak820-linux/config.toml`,
+    /// else `$HOME/.config/ak820-linux/config.toml`.
+    pub fn default_path() -> PathBuf {
+        for name in [CONFIG_ENV, LEGACY_CONFIG_ENV] {
+            if let Some(path) = std::env::var_os(name) {
+                if !path.is_empty() {
+                    return PathBuf::from(path);
+                }
+            }
+        }
+        Self::config_base().join("ak820-linux").join("config.toml")
+    }
+
+    /// Location used by versions before the AK820-Linux rename.
+    pub fn legacy_path() -> PathBuf {
+        Self::config_base()
+            .join(LEGACY_CONFIG_DIR)
+            .join("config.toml")
+    }
+
+    /// Loads the profile at `path`; if it is missing, migrates an existing
+    /// profile from the legacy `~/.config/ak820ctl/config.toml` location.
+    pub fn load_migrating(path: &Path) -> Result<Option<Self>, String> {
+        if let Some(config) = Self::load(path)? {
+            return Ok(Some(config));
+        }
+        let legacy = Self::legacy_path();
+        if legacy == path {
+            return Ok(None);
+        }
+        let Some(config) = Self::load(&legacy)? else {
+            return Ok(None);
+        };
+        let _ = config.save(path);
+        Ok(Some(config))
     }
 
     /// Colour configured in the profile.
@@ -238,7 +273,7 @@ mod tests {
 
     fn temp_path(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("ak820ctl-test-{}-{}", std::process::id(), name));
+            std::env::temp_dir().join(format!("ak820-linux-test-{}-{}", std::process::id(), name));
         let _ = fs::remove_dir_all(&dir);
         dir.join("config.toml")
     }

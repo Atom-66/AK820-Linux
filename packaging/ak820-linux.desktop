@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=AK820 Pro Control
+Name=AK820-Linux
+GenericName=Keyboard Control
 Comment=Configure Ajazz AK820 Pro backlight, TFT clock and systemd sync
-Exec=ak820ctl-gui
-Icon=ak820ctl
+Exec=ak820-linux
+Icon=ak820-linux
 Terminal=false
 Categories=Settings;HardwareSettings;Utility;
 Keywords=keyboard;ajazz;ak820;rgb;hid;
-StartupWMClass=ak820ctl-gui
+StartupNotify=true
+StartupWMClass=ak820-linux
