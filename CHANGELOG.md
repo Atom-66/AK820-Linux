@@ -5,6 +5,48 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- `PROTOCOL.md` §7: captured host→device frames from the vendor Ajazz
+  application (Beta 1.0.0.5, wired `0C45:8009`) with exact 65-byte payloads,
+  opcodes `0x19`/`0x15` (macro write), `0x11` (keymap table write),
+  `0x17` (Win lock), `0x20`/`0x01` (real-time per-key loop envelope),
+  `GET_FEATURE` ACK (`payload[3] = 0x01`) and measured 37–105 ms gaps.
+- Confirmed write templates in Rust and both frontends: macro write
+  (`macro_confirmed_sequence`, CLI `macro-send`), keymap write
+  (`keymap_confirmed_sequence`, CLI `keymap-send`) and Win lock
+  (`win_lock_sequence`, CLI `win-lock on|off`, GUI checkbox sends immediately).
+- GUI sends the confirmed templates from the Keys & Macros tab for the captured
+  F6 macro (`F6 down 26 ms + F6 up 0 ms`, Once) and its F6 keymap assignment.
+- Unit tests checking every captured macro/keymap frame byte-for-byte, Win lock
+  value encoding and RGB preview axes.
+
+### Changed
+
+- Keyboard preview layout matches the physical 75% board: top row is
+  `Esc F1–F12 PrtSc Del Knob` (no TFT tile), right column below Knob is
+  `Home`, `PgUp`, `PgDn`, and the TFT tile moved to the lower-right corner
+  directly under `PgDn`, right of `↑` and above `→`.
+- RGB preview now drives effects from real key geometry (`x`/`y`): static +
+  rainbow flows across columns left→right instead of rows, falling uses the
+  vertical axis, scrolling/rolling/flowing use columns, outward/ripples use
+  radial distance; modes without captured direction reference remain labelled
+  for verification.
+- GUI clarifies that TFT menu language is an application-UI-only setting
+  (confirmed zero HID traffic), polling rate is absent from the vendor
+  application, and sleep/backlight/debounce/clock-style frames were not
+  captured; only Win lock HID is sent among hardware settings.
+- TFT PNG/GIF upload stays disabled (capture loaded an image into the editor
+  but never pressed Upload to keyboard); per-key RGB colours stay local
+  (real-time loop envelope captured, colour payload not decoded).
+
+### Fixed
+
+- Sidebar and lighting notes use ASCII arrows (`->`) so protocol sequences
+  render without missing-glyph boxes with the bundled fonts.
+
 ## [0.4.1] - 2026-12-24
 
 ### Changed

@@ -269,6 +269,7 @@ impl GuiApp {
         let t = ctx.input(|input| input.time) as f32;
         let ids = model::all_key_ids();
         let total = ids.len();
+        let positions = model::key_positions();
         let mut colors = BTreeMap::new();
         for (index, id) in ids.iter().enumerate() {
             let raw = if let Some(over) = self
@@ -279,8 +280,9 @@ impl GuiApp {
             {
                 over
             } else {
-                lighting::preview_color(
-                    mode, base, color_mode, brightness, speed, direction, t, index, total,
+                let (x, y) = positions.get(*id).copied().unwrap_or((0.5, 0.5));
+                lighting::preview_color_xy(
+                    mode, base, color_mode, brightness, speed, direction, t, x, y, index, total,
                 )
             };
             let shown = if self.settings.preview_corrected {
@@ -448,10 +450,13 @@ impl GuiApp {
                     ui.end_row();
                 });
             ui.add_space(4.0);
-            ui.label(
-                RichText::new("Efekty i kolory z tabeli rgb-keyboard.xml (PROTOCOL.md §3).")
-                    .size(11.5)
-                    .color(MUTED),
+            muted_label(
+                ui,
+                "Kolejność efektów 0–19 jak w oryginalnej aplikacji. Podgląd rysuje kolumny (oś X, lewo -> prawo) i wiersze (oś Y, góra -> dół) fizycznego układu 75%.",
+            );
+            muted_label(
+                ui,
+                "Kierunki pozostałych trybów poza static+rainbow (kolumny lewo -> prawo) pozostają do weryfikacji — zrzuty z screenshots_rgb/ nie zawierają serii per tryb.",
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -554,8 +559,9 @@ impl GuiApp {
             });
             muted_label(
                 ui,
-                "Protokół per-key (0x19 / 0x15) jest tylko zaobserwowany i nie ma opisanych \
-                 współrzędnych klawiszy (PROTOCOL.md §7) — kolory zapisują się lokalnie w profilu.",
+                "Protokół per-key: struktura pętli 0x20 -> 0x01 -> 0x02 zaobserwowana \
+                 (PROTOCOL.md §7), ale kodowanie kolorów/indeksów nie zostało zdekodowane — \
+                 kolory zapisują się lokalnie w profilu.",
             );
             ui.horizontal(|ui| {
                 if ui
@@ -807,8 +813,13 @@ impl GuiApp {
                 });
                 muted_label(
                     ui,
-                    "Wysyłka na ekranik zostanie włączona po potwierdzeniu transferu TFT \
-                     (PROTOCOL.md §5) na sprzęcie — aplikacja nie wysyła niezweryfikowanych ramek.",
+                    "Wysyłka PNG/GIF na ekranik pozostaje wyłączona: w przechwyconej sesji \
+                     oryginalnej aplikacji obraz wczytano do edytora, ale nie kliknięto \
+                     „Upload to keyboard” — brak potwierdzonej ramki HID transferu (PROTOCOL.md §5/§8).",
+                );
+                muted_label(
+                    ui,
+                    "Edytor TFT w tej wersji aplikacji Ajazz nie zawiera ustawień języka menu ani stylu zegara; zmiana języka interfejsu wysyła zero ramek HID.",
                 );
                 if secondary_button(ui, "Zapisz ścieżkę w profilu").clicked() {
                     self.profile.config.tft.last_image = self.tft.path_input.clone();
@@ -887,8 +898,9 @@ impl GuiApp {
             });
             muted_label(
                 ui,
-                "Wybór stylu/motywu zegara zapisuje się lokalnie — ramka HID wyboru stylu \
-                 wymaga potwierdzenia. Synchronizacja czasu używa potwierdzonej transakcji RTC (0x28).",
+                "Wybór stylu/motywu zegara jest lokalny — oryginalna aplikacja Beta 1.0.0.5 \
+                 nie eksponuje stylu zegara ani menu TFT, więc ramka HID pozostaje niepotwierdzona. \
+                 Synchronizacja czasu używa potwierdzonej transakcji RTC (0x28).",
             );
             if style_changed {
                 self.settings.tft_clock_style = self.profile.tft_clock_style.clone();
@@ -930,8 +942,9 @@ impl GuiApp {
             muted_label(
                 ui,
                 "Kliknij klawisz, aby przypisać inny klawisz, kombinację modyfikatorów, akcję \
-                 multimedialną, przycisk myszy, wyłączenie lub makro. Ramki remapowania \
-                 (0x11/0x23/0x27) nie są jeszcze potwierdzone — zmiany zapisują się w profilu.",
+                 multimedialną, przycisk myszy, wyłączenie lub makro. Zapis 0x18 -> 0x11 \
+                 (payload[8]=0x09) -> 8×64 B -> AA55 -> 0x02 -> 0xF0 jest potwierdzony dla \
+                 przypisania makra do F6; pozostałe mapowania zapisują się w profilu.",
             );
             ui.add_space(6.0);
             let render = KeyboardRender {
@@ -952,6 +965,18 @@ impl GuiApp {
             ui.add_space(10.0);
             let mut save_mapping = false;
             let mut remove_mapping = false;
+            let mut send_keymap_confirmed = false;
+            let keymap_template_ready = selected == "f6"
+                && self.layer == Layer::Base
+                && matches!(
+                    self.profile.keymap.layer(self.layer).get(&selected),
+                    Some(KeyAction::Macro { macro_id })
+                        if self
+                            .profile
+                            .macros
+                            .iter()
+                            .any(|m| &m.id == macro_id && m.matches_confirmed_f6_template())
+                );
             card(ui, |ui| {
                 ui.horizontal(|ui| {
                     section_title(
@@ -1092,7 +1117,14 @@ impl GuiApp {
                     if secondary_button(ui, "Usuń mapowanie").clicked() {
                         remove_mapping = true;
                     }
-                    muted_label(ui, "Zapis lokalny (bez wysyłania ramek).");
+                    if keymap_template_ready {
+                        if primary_button(ui, "Wyślij do klawiatury (szablon F6)").clicked() {
+                            send_keymap_confirmed = true;
+                        }
+                        muted_label(ui, "potwierdzona transakcja 0x18 -> 0x11 … 0xF0");
+                    } else {
+                        muted_label(ui, "Zapis lokalny (bez wysyłania ramek).");
+                    }
                 });
             });
             if save_mapping {
@@ -1150,6 +1182,10 @@ impl GuiApp {
                 self.profile.keymap.layer_mut(self.layer).remove(&selected);
                 self.save_profile("Usunięto mapowanie");
             }
+            if send_keymap_confirmed {
+                let frames = protocol::keymap_confirmed_sequence();
+                self.send_frames(&frames, "Keymap (potwierdzony szablon: makro F6)");
+            }
         } else {
             ui.add_space(8.0);
             muted_label(
@@ -1166,6 +1202,7 @@ impl GuiApp {
         let mut remove_event: Option<(String, usize)> = None;
         let mut add_event = false;
         let mut save_macros = false;
+        let mut send_macro_confirmed = false;
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 section_title(ui, "Makra");
@@ -1174,8 +1211,9 @@ impl GuiApp {
             muted_label(
                 ui,
                 "Sekwencje zdarzeń (key down / key up) z opóźnieniami i trybem odtwarzania. \
-                 Wgranie makr do pamięci klawiatury wymaga potwierdzenia ramek HID — makra \
-                 zapisują się w profilu JSON.",
+                 Potwierdzony szablon: F6 key down 26 ms + F6 key up 0 ms, tryb Once \
+                 (transakcja 0x19 -> 0x15 -> dane -> AA55 -> 0x02). Pozostałe makra zapisują się \
+                 w profilu JSON do czasu potwierdzenia ich kodowania.",
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -1359,7 +1397,19 @@ impl GuiApp {
                                 if primary_button(ui, "Zapisz makra").clicked() {
                                     save_macros = true;
                                 }
+                                if macro_def.matches_confirmed_f6_template()
+                                    && primary_button(ui, "Wyślij makro (szablon F6)").clicked()
+                                {
+                                    send_macro_confirmed = true;
+                                }
                             });
+                            if !macro_def.matches_confirmed_f6_template() {
+                                muted_label(
+                                    ui,
+                                    "Wysyłka HID dostępna tylko dla potwierdzonego szablonu F6 \
+                                     (key down 26 ms + key up 0 ms, Once).",
+                                );
+                            }
                         }
                     } else {
                         muted_label(ui, "Wybierz makro z listy po lewej.");
@@ -1426,6 +1476,10 @@ impl GuiApp {
             }
         } else if save_macros {
             self.save_profile("Zapisano makra");
+        }
+        if send_macro_confirmed {
+            let frames = protocol::macro_confirmed_sequence();
+            self.send_frames(&frames, "Makro (potwierdzony szablon F6)");
         }
     }
 
@@ -1597,22 +1651,25 @@ impl GuiApp {
         ui.add_space(12.0);
         let mut hw_changed = false;
         let mut reset_hw = false;
+        let mut send_win_lock: Option<bool> = None;
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 section_title(ui, "Ustawienia sprzętowe");
-                pending_hid_badge(ui);
+                badge(ui, "Win lock: HID potwierdzony", OK);
             });
             muted_label(
                 ui,
-                "Wartości zapisują się lokalnie; wysłanie na klawiaturę wymaga potwierdzenia \
-                 ramek HID (poza polami potwierdzonymi w PROTOCOL.md).",
+                "Win lock wysyła potwierdzoną transakcję 0x18 -> 0x17 -> 0x02. Pozostałe pola \
+                 zapisują się lokalnie: ramki czasu uśpienia, wyłączenia podświetlenia i \
+                 debounce nie zostały przechwycone, a polling rate nie występuje w aplikacji \
+                 Ajazz Beta 1.0.0.5.",
             );
             ui.add_space(4.0);
             egui::Grid::new("hw_settings")
                 .num_columns(2)
                 .spacing([14.0, 6.0])
                 .show(ui, |ui| {
-                    ui.label("Język menu ekraniku TFT:");
+                    ui.label("Język interfejsu aplikacji:");
                     ui.horizontal(|ui| {
                         if ui
                             .selectable_label(
@@ -1634,69 +1691,85 @@ impl GuiApp {
                             self.settings.language = KeyboardLanguage::Chinese;
                             hw_changed = true;
                         }
-                        muted_label(ui, "Wymaga potwierdzenia ramki HID");
+                        muted_label(ui, "tylko UI aplikacji — 0 ramek HID (potwierdzone)");
                     });
                     ui.end_row();
 
                     ui.label("Blokada klawisza Win:");
-                    if ui
-                        .checkbox(&mut self.settings.win_lock, "Zablokowany")
-                        .changed()
-                    {
-                        hw_changed = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .checkbox(&mut self.settings.win_lock, "Zablokowany")
+                            .changed()
+                        {
+                            hw_changed = true;
+                            send_win_lock = Some(self.settings.win_lock);
+                        }
+                        muted_label(ui, "0x18 -> 0x17 -> 0x02 (potwierdzone)");
+                    });
                     ui.end_row();
 
                     ui.label("Czas uśpienia (min):");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut self.settings.sleep_timeout_min)
-                                .range(0..=1440)
-                                .suffix(" min"),
-                        )
-                        .changed()
-                    {
-                        hw_changed = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut self.settings.sleep_timeout_min)
+                                    .range(0..=1440)
+                                    .suffix(" min"),
+                            )
+                            .changed()
+                        {
+                            hw_changed = true;
+                        }
+                        muted_label(ui, "lokalnie — brak ramki");
+                    });
                     ui.end_row();
 
                     ui.label("Wyłączenie podświetlenia (min):");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut self.settings.backlight_timeout_min)
-                                .range(0..=1440)
-                                .suffix(" min"),
-                        )
-                        .changed()
-                    {
-                        hw_changed = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut self.settings.backlight_timeout_min)
+                                    .range(0..=1440)
+                                    .suffix(" min"),
+                            )
+                            .changed()
+                        {
+                            hw_changed = true;
+                        }
+                        muted_label(ui, "lokalnie — brak ramki");
+                    });
                     ui.end_row();
 
                     ui.label("Polling rate:");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut self.settings.polling_rate_hz)
-                                .range(125..=8000)
-                                .suffix(" Hz"),
-                        )
-                        .changed()
-                    {
-                        hw_changed = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut self.settings.polling_rate_hz)
+                                    .range(125..=8000)
+                                    .suffix(" Hz"),
+                            )
+                            .changed()
+                        {
+                            hw_changed = true;
+                        }
+                        muted_label(ui, "lokalnie — brak ustawienia w aplikacji Ajazz");
+                    });
                     ui.end_row();
 
                     ui.label("Debounce:");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut self.settings.debounce_ms)
-                                .range(0..=50)
-                                .suffix(" ms"),
-                        )
-                        .changed()
-                    {
-                        hw_changed = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut self.settings.debounce_ms)
+                                    .range(0..=50)
+                                    .suffix(" ms"),
+                            )
+                            .changed()
+                        {
+                            hw_changed = true;
+                        }
+                        muted_label(ui, "lokalnie — brak ramki");
+                    });
                     ui.end_row();
                 });
             ui.add_space(4.0);
@@ -1720,6 +1793,17 @@ impl GuiApp {
         }
         if hw_changed {
             self.save_settings();
+        }
+        if let Some(enabled) = send_win_lock {
+            let frames = protocol::win_lock_sequence(enabled);
+            self.send_frames(
+                &frames,
+                if enabled {
+                    "Blokada klawisza Win: włączona"
+                } else {
+                    "Blokada klawisza Win: wyłączona"
+                },
+            );
         }
 
         ui.add_space(12.0);
@@ -1832,7 +1916,7 @@ impl GuiApp {
                 }
                 muted_label(
                     ui,
-                    "Domyślnie wybierana jest kolekcja kontrolna (0xFF13 → 0xFF68 → vendor). \
+                    "Domyślnie wybierana jest kolekcja kontrolna (0xFF13 -> 0xFF68 -> vendor). \
                      Ręczny wybór jest używany przy wysyłaniu ramek.",
                 );
             }

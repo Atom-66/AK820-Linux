@@ -61,6 +61,19 @@ enum Command {
         direction: u8,
     },
 
+    /// Enable or disable the Windows-key lock (captured 0x18 → 0x17 → 0x02)
+    WinLock {
+        /// on or off
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+
+    /// Send the captured macro-write template (F6 down 26 ms + up, repeat 1)
+    MacroSend,
+
+    /// Send the captured keymap-write template (assign macro to F6)
+    KeymapSend,
+
     /// Apply the saved profile: time sync (if enabled) and lighting settings.
     /// Without a profile file only the TFT clock is synchronized.
     Apply,
@@ -105,6 +118,18 @@ fn run(cli: Cli) -> Result<(), String> {
         } => {
             let rgb = Rgb::parse_hex(&color)?;
             let frames = protocol::rgb_sequence(rgb, brightness, speed, direction);
+            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::WinLock { state } => {
+            let frames = protocol::win_lock_sequence(state == "on");
+            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::MacroSend => {
+            let frames = protocol::macro_confirmed_sequence();
+            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::KeymapSend => {
+            let frames = protocol::keymap_confirmed_sequence();
             emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
         }
         Command::Apply => {

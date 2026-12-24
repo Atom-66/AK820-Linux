@@ -56,16 +56,23 @@ byte). The leading zero is part of the buffer; without it the kernel treats
 the first payload byte as a report ID.
 
 Minimum delay between consecutive reports is **35 ms**
-(`<cmd_delaytime value="35" />` in the vendor layout file).
+(`<cmd_delaytime value="35" />` in the vendor layout file). Measured
+host→device gaps in the captured Frida session (`ak820_frames.txt`, 65-byte
+feature reports, report ID `0x00`) were **37–105 ms** per report across the
+macro and keymap transactions (steady 37–41 ms for small frames, up to
+~105 ms around larger blocks).
 
 ### Read-back handshake
 
 After a command report that requires read-back, wait 35 ms and issue a
 `GET_FEATURE` read of 65 bytes (first byte `0x00` report number). Without
 this handshake the keyboard silently ignores the report; the write itself
-still returns success. The vendor helper takes a `readback` flag per report:
-`0x18`, `0x13`, `0x28`, `0x02` and the RTC payload require read-back; the
-lighting payload and `0xF0` save do not.
+still returns success. In the captured vendor session every `HidD_SetFeature`
+was followed by a `GET_FEATURE` of the same buffer; the device replies with
+an echo carrying the ACK byte `payload[3] = 0x01` (observed in the macro and
+keymap captures, transactions A/B below). The vendor helper takes a
+`readback` flag per report: `0x18`, `0x13`, `0x28`, `0x02` and the RTC
+payload require read-back; the lighting payload and the `0xF0` save do not.
 
 ### Transactions
 
@@ -98,11 +105,15 @@ Observed opcodes:
 | `0xF0` | Save | Empty body; persist staged data to flash. |
 | `0x28` | Screen/RTC begin | `payload[8] = 1`; one 64-byte RTC payload follows. |
 | `0x72` | Screen upload begin | `payload[2]` = 1-based screen slot; `payload[8..10]` = number of 4096-byte chunks (LE). |
-| `0x15` | Lighting block data | Per-key/custom lighting block upload, not used by AK820-Linux. |
-| `0x19` | Lighting profile begin | Start of a per-key lighting profile upload. |
-| `0xF5` | Screen upload begin (alternate) | `payload[8]` = 3 or 9 depending on display mode. |
-| `0x17`, `0x00` | Settings probe/payload | Device settings (response time, sleep timer, etc.), not used by AK820-Linux. |
-| `0x11`, `0x23`, `0x27` | Keymap upload | Key remapping; not used by AK820-Linux. |
+| `0x19` | Macro / lighting profile begin | Empty body (`04 19`); captured as the first frame of the macro-write transaction (§7.1). Also observed for per-key lighting profiles. |
+| `0x15` | Staged block header / data | Captured as `04 15` with `payload[8] = 0x08` before macro data blocks (§7.1). Older analysis labelled it per-key/custom lighting block; both share the opcode. |
+| `0x90 0x01` | Macro sub-header | First two payload bytes are `90 01` (payload `[0]=0x90`, `[1]=0x01`), followed by five zero 64-byte blocks and one data block in the captured macro transaction. |
+| `0x11` | Keymap table write | Captured as `04 11` with `payload[8] = 0x09`; followed by 8 × 64-byte data frames, `AA 55` tail, `0x02` commit and `0xF0` save (§7.2). Same shape observed for Caps→Esc remap. |
+| `0x17` | Settings write (Win lock etc.) | Captured as `04 17` with `payload[2] = 0x01`, `payload[8] = 0x01`; one settings data frame follows (§7.3). |
+| `0x20` | Real-time per-key loop begin | Captured as `04 20` with `payload[8] = 0x08`; followed by `0x01` table frames and `0x02` commit, repeated ~40 ms while a key is selected (§7.4). |
+| `0x01` | Real-time per-key table frame | Follows `0x20`; payload bytes `00 01 00 00 00 02 00 00 ...` observed, colour/index encoding not decoded. |
+| `0xF5` | Screen upload begin (alternate) | `payload[8]` = 3 or 9 depending on display mode; not required for `0x72`. |
+| `0x23`, `0x27` | Keymap upload (alternate) | Observed opcodes only; payload layout not captured. |
 
 ## 3. Lighting (RGB effects and brightness)
 
@@ -250,16 +261,120 @@ There is **no CRC or checksum** in the protocol. Integrity markers are:
 * `0x5A` at RTC payload offset 2,
 * zero padding for all unused bytes.
 
-## 7. Per-key / custom lighting (observed, not implemented in AK820-Linux)
+## 7. Confirmed captures from the vendor application (`ak820_frames.txt`)
 
-The vendor lighting page can stage per-key colour blocks:
+Frames below were captured on a wired AK820 Pro (`0C45:8009`) from the
+original Windows `AJAZZ AK820Pro` `DeviceDriver.exe` (Beta 1.0.0.5) with
+Frida hooks on `hid!HidD_SetFeature` and `DeviceIoControl(0xB0192)`
+(`GET_FEATURE`). Every frame is a 65-byte feature report: byte 0 = report ID
+`0x00`, bytes 1..64 = payload. After each SET the application issues
+`GET_FEATURE` with the same buffer; the device echoes it with ACK byte
+`payload[3] = 0x01`.
 
-* `0x04 0x19` opens a lighting profile,
-* `0x04 0x15` carries the staged blocks (tail marker `AA 55`),
-* `0x04 0x02` commits and `0x04 0xF0` saves.
+### 7.1 Macro write (`Macro Manager → Save`)
 
-Per-key coordinates, keymap and macro layouts are outside the scope of this
-CLI and are intentionally not specified here.
+Captured for a simple macro: F6 key down (delay 26 ms) + F6 key up
+(delay 0 ms), Repeat = 1. The application sent the transaction twice
+back-to-back (20:43:18.462–19.008 and 20:43:20.328–20.874) and sent **no
+`0xF0` save**. 11 frames per transaction:
+
+| # | Frame | Payload details | `GET_FEATURE` |
+|---|-------|-----------------|---------------|
+| 1 | `04 19` | empty (`payload[0]=0x04, [1]=0x19`) | yes |
+| 2 | `04 15` | `payload[8] = 0x08` | yes |
+| 3 | `90 01` | `payload[0]=0x90, payload[1]=0x01` | yes |
+| 4–8 | `00 × 64` | five zero blocks | yes |
+| 9 | data block | `payload[16]=0x04`, `[26..29]=3F B0 1A`, `[31]=0x50`, `[34..37]=3F 30 0A`, `[39]=0x50` | yes |
+| 10 | tail | `payload[62..64] = AA 55` | yes |
+| 11 | `04 02` | commit, empty | yes |
+
+Measured host→device gaps (transaction A): 75, 105, 38, 37, 37, 37, 38, 38,
+37, 104 ms (minimum 37 ms; configured minimum 35 ms). Only this captured
+template is implemented (`protocol::macro_confirmed_sequence()`); arbitrary
+key/delay encoding is intentionally not guessed.
+
+### 7.2 Keymap table write (`Macro Definition → Apply`, macro assigned to F6)
+
+Captured 20:55:17.148–17.857. 13 frames:
+
+| # | Frame | Payload details |
+|---|-------|-----------------|
+| 1 | `04 18` | begin |
+| 2 | `04 11` | `payload[8] = 0x09` |
+| 3–10 | 8 × 64-byte data | first block has `payload[28] = 0x06`; remaining 7 blocks zero in this capture |
+| 11 | tail | `payload[62..64] = AA 55` |
+| 12 | `04 02` | commit |
+| 13 | `04 F0` | save |
+
+Measured gaps: 81, 92, 39, 48, 56, 40, 41, 40, 40, 51, 78, 103 ms. The same
+shape (`0x18 → 0x11` with `payload[8]=0x09 → 8×64 B → AA 55 → 0x02 → 0xF0`)
+was observed when remapping Caps→Esc; `payload[8]=0x09` is believed to be
+the page/table number, but the per-key byte encoding for arbitrary remaps is
+not decoded. Implemented as the exact captured template
+(`protocol::keymap_confirmed_sequence()`).
+
+### 7.3 Win lock (`Disable Windows Key`, ON 20:34:20 / OFF 20:34:23)
+
+4-frame transaction; only the prefix of the data frame was included in the
+capture:
+
+```
+04 18
+04 17   payload[2] = 0x01, payload[8] = 0x01
+data    ON : 00 00 01 00 00 01 00 02 00 01 00 ...   (payload[4] = 0x01)
+        OFF: 00 00 01 00 00 00 00 02 00 01 00 ...   (payload[4] = 0x00)
+04 02   commit
+```
+
+The ON/OFF value is in the data frame `payload[4]`; bytes after offset 9
+(the `...`) were not present in the capture and remain zero in
+`protocol::win_lock_sequence(enabled)`. Verify the full frame on hardware
+before relying on it beyond the captured prefix.
+
+### 7.4 Real-time (per-key) lighting loop
+
+While a key is selected in Real-time Lighting, the application repeats a
+loop roughly every 40 ms:
+
+```
+04 20   payload[8] = 0x08
+04 01   table frame(s); observed payload prefix: 00 01 00 00 00 02 00 00 ...
+04 02   commit
+```
+
+Exact per-key colours/index encoding were not decoded; `PROTOCOL.md` only
+records the observed loop envelope. Per-key colours remain local in the GUI
+until that payload is decoded.
+
+### 7.5 Confirmed re-captures of §3 and §4
+
+* Lighting static (20:09:01): `04 18` | `04 13` (`payload[8]=0x01`) |
+  payload `01 ff 00 00 00 00 00 00 01 05 03 00 00 00 AA 55` | `04 F0` —
+  matches §3 (`mode=1`, R=255, `color_mode=1`, brightness 5, speed 3,
+  direction 0).
+* RTC/time sync (20:16:36): `04 18` | `04 28` (`payload[8]=0x01`) | payload
+  `00 01 5A 1A 0C 18 14 10 24 00 04 ... AA 55` | `04 02` — matches §4
+  (`slot=1, 0x5A, year=26, month=12, day=24, hour=20, min=16, sec=36,
+  weekday=4`).
+
+### 7.6 Features that are **not** HID frames in Beta 1.0.0.5
+
+* **TFT menu language / application language:** switching English ↔ 中文 in
+  System Settings produced **zero HID traffic** (`ak820_timeline.txt`,
+  retries at 21:19 and 21:20). It changes only the application UI; the TFT
+  editor in this version has no language, clock-style or menu-style settings.
+* **Polling rate:** no such option exists in this application version.
+* **Sleep Time / Key Response Time (debounce):** options exist in the UI
+  (Sleep Time: No Sleep / 1 / 5 / 30 min; Key Response Time 1–5 levels) but
+  their frames were not captured.
+* **TFT image/GIF upload:** the image was loaded into the editor (1 frame,
+  50 ms) but `Upload to keyboard` was not clicked, so the §5 transfer path
+  is still unverified on the wire.
+
+Legacy per-key/custom lighting notes: `0x19`/`0x15` are now known to be the
+macro/profile block transaction above; per-key lighting uses the real-time
+`0x20`/`0x01`/`0x02` loop (§7.4) or the older staged-block flow with
+`0x02`/`0xF0`.
 
 ## 8. Pending HID frames (capture list)
 
@@ -267,15 +382,16 @@ The GUI exposes complete local models plus "Wymaga potwierdzenia ramki HID"
 badges for features whose exact frames are not yet confirmed here. Capture
 them with Wireshark/usbmon from the vendor application before sending:
 
-| Feature | Known hint | Missing details |
-|---------|-----------|-----------------|
-| TFT image/GIF upload | `0x72` + 4097-byte output reports on `0xFF68` (§5) | confirm on hardware, chunk/commit timing and chunk ordering across 4097-byte writes |
-| Key remap upload (Base/Fn) | opcodes `0x11`, `0x23`, `0x27` observed | payload layout, layer flag, key codes, save sequence |
-| Macro storage/upload | none observed | opcodes, record format, playback mode encoding, slot addressing |
-| Per-key RGB blocks | `0x19` begin, `0x15` data, `0x02` commit, `0xF0` save (§7) | per-key coordinates/order and block size/payload |
-| TFT menu language | none observed | opcode/payload for English / 中文 |
-| Win lock, sleep/backlight timeouts, polling rate, debounce | `0x17`/`0x00` settings probes noted | query/response frames and write payloads |
-| TFT clock style / menu selection | none observed | opcode/payload and persistence flag |
+| Feature | Status / known hint | Missing details |
+|---------|--------------------|-----------------|
+| TFT image/GIF upload | `0x72` + 4097-byte output reports on `0xFF68` (§5); **not captured** (upload button never pressed) | confirm on hardware, chunk/commit timing and chunk ordering across 4097-byte writes |
+| Arbitrary key remap upload (Base/Fn) | `0x11` shape confirmed for assigning macro to F6 and Caps→Esc (§7.2); `0x23`, `0x27` only observed | per-key byte encoding, layer flag, save sequence for arbitrary keys |
+| Arbitrary macro storage | exact F6 down/up template confirmed (§7.1) | encoding for other keys/delays/playback modes and slot addressing |
+| Per-key RGB colours | real-time loop envelope `0x20`/`0x01`/`0x02` observed (§7.4) | per-key colour/index payload encoding |
+| TFT menu language | **no HID frame** — app-UI-only language switch confirmed 0 traffic (§7.6) | not a device feature in Beta 1.0.0.5 |
+| Win lock | confirmed prefix `0x18`/`0x17`/data/`0x02` (§7.3) | verify full data frame bytes after offset 9 on hardware |
+| Sleep/backlight timeouts, debounce, polling rate | UI options exist; no captured frames; polling rate absent in app (§7.6) | query/response and write payloads |
+| TFT clock style / menu selection | **no UI option** in Beta 1.0.0.5 (§7.6) | not implemented as HID feature |
 
 All unknown frame bytes are intentionally not guessed; the GUI stores those
 settings locally in `~/.config/ak820-linux/app.json` or profile JSON until

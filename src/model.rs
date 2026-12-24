@@ -1,9 +1,9 @@
 //! Local data model for the rebuilt GUI: 75% + knob + TFT layout, per-layer
 //! key remapping, macros, per-key colours and named profiles.
 //!
-//! Key remapping, macro upload and per-key lighting frames are not yet
-//! confirmed in `PROTOCOL.md`, so this data is stored locally only and the UI
-//! marks those features "Wymaga potwierdzenia ramki HID".
+//! Keymap and macro writes now have captured wire templates (`PROTOCOL.md`
+//! §7); arbitrary remaps/macros beyond those templates and per-key colour
+//! blocks are still stored locally and marked pending HID confirmation.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,7 +26,7 @@ const fn k(id: &'static str, label: &'static str, width: f32) -> Keycap {
 }
 
 /// Width of the widest row in key units (used by the visual keyboard).
-pub const KEYBOARD_UNITS: f32 = 18.0;
+pub const KEYBOARD_UNITS: f32 = 16.0;
 
 pub const KEY_ROWS: [&[Keycap]; 6] = [
     &[
@@ -45,7 +45,6 @@ pub const KEY_ROWS: [&[Keycap]; 6] = [
         k("f12", "F12", 1.0),
         k("prtsc", "PrtSc", 1.0),
         k("del", "Del", 1.0),
-        k("tft", "TFT", 2.0),
         k("knob", "Knob", 1.0),
     ],
     &[
@@ -112,7 +111,7 @@ pub const KEY_ROWS: [&[Keycap]; 6] = [
         k("slash", "/", 1.0),
         k("shiftright", "Shift", 1.75),
         k("up", "Up", 1.0),
-        k("end", "End", 1.0),
+        k("tft", "TFT", 1.0),
     ],
     &[
         k("ctrlleft", "Ctrl", 1.25),
@@ -133,6 +132,24 @@ pub fn all_key_ids() -> Vec<&'static str> {
         .iter()
         .flat_map(|row| row.iter().map(|key| key.id))
         .collect()
+}
+
+/// Normalized physical key centres (`x`, `y` in `0..=1`, left-to-right,
+/// top-to-bottom) derived from the 75% layout geometry. Used by the RGB
+/// preview so effect axes follow columns/rows of the real keyboard.
+pub fn key_positions() -> BTreeMap<&'static str, (f32, f32)> {
+    let rows = KEY_ROWS.len() as f32;
+    let mut map = BTreeMap::new();
+    for (row_index, row) in KEY_ROWS.iter().enumerate() {
+        let mut cursor = 0.0f32;
+        for key in *row {
+            let x = (cursor + key.width * 0.5) / KEYBOARD_UNITS;
+            let y = (row_index as f32 + 0.5) / rows;
+            map.insert(key.id, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+            cursor += key.width;
+        }
+    }
+    map
 }
 
 /// Keymap layer selected in the GUI.
@@ -304,6 +321,23 @@ impl Macro {
             mode: PlaybackMode::Once,
             events: Vec::new(),
         }
+    }
+
+    /// True when this macro matches the exact template captured from the
+    /// vendor application: one F6 key-down with 26 ms delay, one F6 key-up
+    /// with 0 ms delay, playback once (Repeat=1).
+    pub fn matches_confirmed_f6_template(&self) -> bool {
+        if self.mode != PlaybackMode::Once || self.events.len() != 2 {
+            return false;
+        }
+        let down = &self.events[0];
+        let up = &self.events[1];
+        down.kind == EventKind::KeyDown
+            && down.key.eq_ignore_ascii_case("f6")
+            && down.delay_ms == 26
+            && up.kind == EventKind::KeyUp
+            && up.key.eq_ignore_ascii_case("f6")
+            && up.delay_ms == 0
     }
 }
 
@@ -537,6 +571,28 @@ mod tests {
         ] {
             assert!(ids.contains(&expected), "missing key {expected}");
         }
+    }
+
+    #[test]
+    fn tft_is_lower_right_and_knob_ends_top_row() {
+        let top = KEY_ROWS[0];
+        assert_eq!(top.last().map(|k| k.id), Some("knob"));
+        assert!(!top.iter().any(|k| k.id == "tft"));
+        assert_eq!(KEY_ROWS[1].last().map(|k| k.id), Some("home"));
+        assert_eq!(KEY_ROWS[2].last().map(|k| k.id), Some("pageup"));
+        assert_eq!(KEY_ROWS[3].last().map(|k| k.id), Some("pagedown"));
+        let bottom_rows = &KEY_ROWS[4..];
+        assert_eq!(bottom_rows[0].last().map(|k| k.id), Some("tft"));
+        assert_eq!(bottom_rows[1].last().map(|k| k.id), Some("right"));
+        assert_eq!(bottom_rows[0].iter().rev().nth(1).map(|k| k.id), Some("up"));
+        let positions = key_positions();
+        let (tft_x, tft_y) = positions["tft"];
+        let (knob_x, knob_y) = positions["knob"];
+        let (pgdn_x, pgdn_y) = positions["pagedown"];
+        assert!(tft_y > pgdn_y && knob_y < tft_y);
+        assert!(knob_x > tft_x * 0.5);
+        assert!(tft_x > pgdn_x - 0.01);
+        assert!(tft_x >= 0.9 && tft_y >= 0.75);
     }
 
     #[test]

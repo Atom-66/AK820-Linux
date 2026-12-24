@@ -30,6 +30,20 @@ pub const OP_LIGHT_DATA: u8 = 0x13;
 pub const OP_COMMIT: u8 = 0x02;
 pub const OP_SAVE: u8 = 0xf0;
 pub const OP_SCREEN_RTC: u8 = 0x28;
+/// Macro write / lighting profile transaction begin (`04 19`).
+pub const OP_MACRO_BEGIN: u8 = 0x19;
+/// Macro/staged block header and data (`04 15`, capture had `payload[8] = 8`).
+pub const OP_BLOCK_DATA: u8 = 0x15;
+/// Keymap table write (`04 11`, capture had `payload[8] = 9`).
+pub const OP_KEYMAP_WRITE: u8 = 0x11;
+/// Device settings write (`04 17`, Win lock capture uses `payload[2]=1`, `payload[8]=1`).
+pub const OP_SETTINGS_WRITE: u8 = 0x17;
+/// Real-time per-key lighting loop begin (`04 20`, `payload[8] = 8`).
+pub const OP_REALTIME_BEGIN: u8 = 0x20;
+/// Real-time per-key table frame (`04 01`, captured structure only).
+pub const OP_REALTIME_FRAME: u8 = 0x01;
+/// Screen/TFT image upload begin (`04 72`).
+pub const OP_SCREEN_UPLOAD: u8 = 0x72;
 
 /// Built-in lighting effect IDs (vendor mode table, 0..=19).
 pub const LIGHT_MODE_OFF: u8 = 0;
@@ -269,6 +283,90 @@ pub fn time_sequence(slot: u8, dt: DateTime) -> Vec<Frame> {
     ]
 }
 
+/// Builds the exact 11-frame macro write transaction captured from the vendor
+/// application (`Macro Manager → Save` for F6 key down 26 ms + F6 key up 0 ms,
+/// Repeat=1). The capture repeated this transaction twice back-to-back and
+/// sent no `0xF0` save; every report was followed by a `GET_FEATURE` read-back.
+/// Arbitrary macro encodings beyond this captured template are not verified.
+pub fn macro_confirmed_sequence() -> Vec<Frame> {
+    let mut block = command(OP_BLOCK_DATA);
+    block[8] = 0x08;
+    let mut subheader = [0u8; PAYLOAD_LEN];
+    subheader[0] = 0x90;
+    subheader[1] = 0x01;
+    let mut data = [0u8; PAYLOAD_LEN];
+    data[16] = 0x04;
+    data[26] = 0x3f;
+    data[27] = 0xb0;
+    data[28] = 0x1a;
+    data[31] = 0x50;
+    data[34] = 0x3f;
+    data[35] = 0x30;
+    data[36] = 0x0a;
+    data[39] = 0x50;
+    let mut tail = [0u8; PAYLOAD_LEN];
+    tail[62] = MAGIC_TAIL[0];
+    tail[63] = MAGIC_TAIL[1];
+    vec![
+        Frame::new(command(OP_MACRO_BEGIN), true),
+        Frame::new(block, true),
+        Frame::new(subheader, true),
+        Frame::new([0u8; PAYLOAD_LEN], true),
+        Frame::new([0u8; PAYLOAD_LEN], true),
+        Frame::new([0u8; PAYLOAD_LEN], true),
+        Frame::new([0u8; PAYLOAD_LEN], true),
+        Frame::new([0u8; PAYLOAD_LEN], true),
+        Frame::new(data, true),
+        Frame::new(tail, true),
+        Frame::new(command(OP_COMMIT), true),
+    ]
+}
+
+/// Builds the exact 13-frame keymap table write captured from the vendor
+/// application (Macro Definition → Apply, assigning the macro to F6). The same
+/// transaction shape was observed for Caps→Esc (`PROTOCOL.md` §7).
+pub fn keymap_confirmed_sequence() -> Vec<Frame> {
+    let mut write = command(OP_KEYMAP_WRITE);
+    write[8] = 0x09;
+    let mut first_block = [0u8; PAYLOAD_LEN];
+    first_block[28] = 0x06;
+    let mut tail = [0u8; PAYLOAD_LEN];
+    tail[62] = MAGIC_TAIL[0];
+    tail[63] = MAGIC_TAIL[1];
+    let mut frames = vec![
+        Frame::new(command(OP_BEGIN), true),
+        Frame::new(write, true),
+        Frame::new(first_block, true),
+    ];
+    for _ in 0..7 {
+        frames.push(Frame::new([0u8; PAYLOAD_LEN], true));
+    }
+    frames.push(Frame::new(tail, true));
+    frames.push(Frame::new(command(OP_COMMIT), true));
+    frames.push(Frame::new(command(OP_SAVE), true));
+    frames
+}
+
+/// Builds the 4-frame Win lock transaction captured at 20:34:20 (ON) and
+/// 20:34:23 (OFF). The captured prefix of the data frame is stored verbatim;
+/// bytes after offset 9 were not included in the capture and stay zero.
+pub fn win_lock_sequence(enabled: bool) -> Vec<Frame> {
+    let mut settings = command(OP_SETTINGS_WRITE);
+    settings[2] = 0x01;
+    settings[8] = 0x01;
+    let mut data = [0u8; PAYLOAD_LEN];
+    data[2] = 0x01;
+    data[4] = u8::from(enabled);
+    data[6] = 0x02;
+    data[8] = 0x01;
+    vec![
+        Frame::new(command(OP_BEGIN), true),
+        Frame::new(settings, true),
+        Frame::new(data, true),
+        Frame::new(command(OP_COMMIT), true),
+    ]
+}
+
 /// Formats a wire buffer as space-separated lowercase hex bytes.
 pub fn hex_string(bytes: &[u8]) -> String {
     bytes
@@ -443,5 +541,75 @@ mod tests {
     #[test]
     fn hex_dump_is_space_separated_lowercase() {
         assert_eq!(hex_string(&[0x00, 0x04, 0xab]), "00 04 ab");
+    }
+
+    const CAPTURED_MACRO_A: [&str; 11] = [
+        "0004190000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0004150000000000000800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0090010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000040000000000000000003fb01a00005000003f300a000050000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aa55",
+        "0004020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    ];
+
+    const CAPTURED_KEYMAP_B: [&str; 13] = [
+        "0004180000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0004110000000000000900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aa55",
+        "0004020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0004f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    ];
+
+    fn wire_hex(frame: &Frame) -> String {
+        wire(&frame.payload)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[test]
+    fn macro_confirmed_sequence_matches_captured_wire_frames() {
+        let seq = macro_confirmed_sequence();
+        assert_eq!(seq.len(), CAPTURED_MACRO_A.len());
+        for (index, (frame, expected)) in seq.iter().zip(CAPTURED_MACRO_A).enumerate() {
+            assert_eq!(wire_hex(frame), expected, "macro frame {}", index + 1);
+            assert!(frame.readback);
+        }
+    }
+
+    #[test]
+    fn keymap_confirmed_sequence_matches_captured_wire_frames() {
+        let seq = keymap_confirmed_sequence();
+        assert_eq!(seq.len(), CAPTURED_KEYMAP_B.len());
+        for (index, (frame, expected)) in seq.iter().zip(CAPTURED_KEYMAP_B).enumerate() {
+            assert_eq!(wire_hex(frame), expected, "keymap frame {}", index + 1);
+        }
+    }
+
+    #[test]
+    fn win_lock_sequence_encodes_value_in_data_frame() {
+        let on = win_lock_sequence(true);
+        let off = win_lock_sequence(false);
+        assert_eq!(on.len(), 4);
+        assert_eq!(&on[0].payload[..2], &[0x04, OP_BEGIN]);
+        assert_eq!(&on[1].payload[..2], &[0x04, OP_SETTINGS_WRITE]);
+        assert_eq!((on[1].payload[2], on[1].payload[8]), (1, 1));
+        assert_eq!(&on[2].payload[..10], &[0, 0, 1, 0, 1, 0, 2, 0, 1, 0]);
+        assert_eq!(&off[2].payload[..10], &[0, 0, 1, 0, 0, 0, 2, 0, 1, 0]);
+        assert_eq!(&on[3].payload[..2], &[0x04, OP_COMMIT]);
+        assert_eq!(off[3].payload, on[3].payload);
     }
 }

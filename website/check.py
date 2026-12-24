@@ -152,8 +152,8 @@ def main() -> int:
                 errors.append(f"{rel}: missing one-command install command")
             if 'href="/install.sh"' not in text:
                 errors.append(f"{rel}: missing root-relative link to /install.sh")
-            if "https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/" not in text:
-                errors.append(f"{rel}: missing v0.4.1 release download links")
+            if "https://github.com/Atom-66/AK820-Linux/releases/download/v0.5.0/" not in text:
+                errors.append(f"{rel}: missing v0.5.0 release download links")
 
         for match in ATTR_RE.finditer(text):
             attr = match.group(1).lower()
