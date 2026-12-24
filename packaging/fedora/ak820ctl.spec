@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820ctl
-Version:        0.2.0
+Version:        0.2.1
 Release:        1
 Summary:        Control Ajazz AK820 Pro backlight and TFT clock (CLI + native GUI)
 License:        GPL-3.0-or-later
@@ -43,13 +43,20 @@ cp -a usr %{buildroot}/
 /usr/lib/systemd/user-preset/90-ak820ctl.preset
 /usr/share/applications/ak820ctl-gui.desktop
 /usr/share/icons/hicolor/scalable/apps/ak820ctl.svg
+/usr/share/icons/hicolor/48x48/apps/ak820ctl.png
+/usr/share/icons/hicolor/128x128/apps/ak820ctl.png
 /usr/share/icons/hicolor/256x256/apps/ak820ctl.png
+/usr/share/icons/hicolor/512x512/apps/ak820ctl.png
 /usr/share/licenses/ak820ctl/LICENSE
 /usr/share/doc/ak820ctl/README.md
 /usr/share/doc/ak820ctl/CHANGELOG.md
 /usr/share/doc/ak820ctl/PROTOCOL.md
 
 %changelog
+* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.1-1
+- First published stable release: official one-command installer, signed
+  checksums and native Arch/Fedora/Debian packages; RPM ships all icon sizes.
+
 * Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.0-1
 - Official one-command release installer with Ed25519-signed checksums and
   native Arch/Fedora/Debian packages.

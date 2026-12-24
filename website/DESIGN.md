@@ -66,7 +66,7 @@ in sync). Token names match the shared v3 contract.
   their width/height attributes and captions accurate in both languages.
 - **Language:** `/` (EN) and `/pl/` (PL) keep exactly the same section ids
   (`top`, `features`, `sync`, `install`, `download`, `faq`) and matching content.
-- **Downloads:** every link points at the pinned `v0.2.0` GitHub Release assets
+- **Downloads:** every link points at the pinned `v0.2.1` GitHub Release assets
   (Arch `.pkg.tar.zst`, Debian `.deb`, Fedora `.rpm`, generic tarball, source
   archive, `SHA256SUMS`, `SHA256SUMS.sig`).
 
