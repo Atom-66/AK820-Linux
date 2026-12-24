@@ -10,6 +10,11 @@ The specification covers the legacy feature-report protocol implemented by
 `ak820ctl`. Some newer firmware revisions expose a different output-report
 protocol; those are out of scope here.
 
+Verified on a wired AK820 Pro (`0C45:8009`, control collection `0xFF13`,
+screen collection `0xFF68`): the TFT clock transaction and static lighting
+transaction take effect on hardware. TFT image upload and the alternate
+screen paths remain untested on hardware.
+
 ## 1. Device identity
 
 | Item | Value |

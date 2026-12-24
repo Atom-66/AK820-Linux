@@ -12,9 +12,10 @@ feature reports and provides:
 
 The protocol is documented in [PROTOCOL.md](PROTOCOL.md). The frames were
 reconstructed from static analysis of the vendor Windows installer; no
-vendor binaries or assets are part of this repository. The write commands
-should be validated on your keyboard starting with `--dry-run` (the
-maintainer has not sent frames to hardware from this tree).
+vendor binaries or assets are part of this repository. Verified on a wired
+Ajazz AK820 Pro (`0C45:8009`, usage page `0xFF13`): `time-sync` and static
+`rgb` work on a real keyboard. Use `--dry-run` first on other firmware
+revisions.
 
 ## Build and test
 
