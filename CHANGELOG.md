@@ -5,6 +5,33 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-24
+
+### Changed
+
+- Clock synchronization is now startup-only: `systemd/ak820-sync.timer` keeps a
+  single `OnStartupSec=5s` trigger (no `OnUnitActiveSec=1h`, no `Persistent=true`)
+  and udev still starts the oneshot `ak820-sync.service` on plug-in. The
+  keyboard RTC keeps counting time after the initial sync, so no hourly refresh
+  is needed. GUI status cards in `Przegląd` and `Diagnostyka`, `README.md` and
+  both website languages now describe the startup + plug-in behavior and offer
+  **Synchronizuj czas teraz**.
+- Bumped to 0.4.1 across Cargo, Arch/Debian/Fedora packaging, website and docs.
+
+### Fixed
+
+- Sidebar navigation: vector icons and labels now live in separate columns
+  (22 px gap) and the sidebar is slightly wider (240 px), so icons never touch
+  or overlap the first letter of a label, including `O aplikacji / Aktualizacje`.
+- Lighting tab: thin modern sliders with orange `#ff7a00` fill from the left
+  and a small filled round handle; labels and values aligned in a Grid.
+  `Efekt` and `Tryb koloru` dropdowns share one width in an aligned Grid, and
+  quick colour presets are circular swatches with tooltips plus a clear active
+  ring and checkmark.
+- Sidebar device footer shows a distinct status dot (green `Połączono` / red
+  `Brak urządzenia`) above `Ajazz AK820 Pro · 75%`, with clearer spacing and a
+  separator.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

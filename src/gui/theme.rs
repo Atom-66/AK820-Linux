@@ -214,3 +214,230 @@ pub fn paint_tab_icon(
         }
     }
 }
+
+/// Sidebar navigation entry with a vector icon and a text label placed in a
+/// clean column: icon at x=18, label at x=40 (14 px clear gap, never overlapping).
+pub fn sidebar_nav(ui: &mut egui::Ui, tab: super::Tab, active: bool) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 38.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let background = if active {
+            ACCENT
+        } else if response.hovered() {
+            CARD_HOVER
+        } else {
+            Color32::TRANSPARENT
+        };
+        if background != Color32::TRANSPARENT {
+            painter.rect_filled(rect, 6.0, background);
+        }
+        let icon_color = if active { ON_ACCENT } else { ACCENT };
+        let text_color = if active { ON_ACCENT } else { TEXT };
+        paint_tab_icon(
+            painter,
+            tab,
+            egui::pos2(rect.left() + 18.0, rect.center().y),
+            icon_color,
+        );
+        let galley = painter.layout_no_wrap(
+            tab.label().to_owned(),
+            egui::FontId::proportional(13.0),
+            text_color,
+        );
+        painter.galley(
+            egui::pos2(rect.left() + 40.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            text_color,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn slider_raw(
+    ui: &mut egui::Ui,
+    current: f64,
+    min: f64,
+    max: f64,
+    step: f64,
+    width: f32,
+) -> (egui::Response, f64) {
+    let enabled = ui.is_enabled();
+    let sense = if enabled {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(width, 22.0), sense);
+    let mut value = current.clamp(min, max);
+    let left = rect.left() + 7.0;
+    let right = rect.right() - 7.0;
+    if enabled && (response.is_pointer_button_down_on() || response.clicked()) {
+        if let Some(pointer) = response.interact_pointer_pos() {
+            let t = ((pointer.x - left) / (right - left)).clamp(0.0, 1.0) as f64;
+            let raw = min + t * (max - min);
+            let snapped = if step > 0.0 {
+                min + ((raw - min) / step).round() * step
+            } else {
+                raw
+            };
+            let new_value = snapped.clamp(min, max);
+            if (new_value - current).abs() > 1e-6 {
+                value = new_value;
+                response.mark_changed();
+            }
+        }
+    }
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let center_y = rect.center().y;
+        let track = egui::Rect::from_min_max(
+            egui::pos2(left, center_y - 2.0),
+            egui::pos2(right, center_y + 2.0),
+        );
+        let track_color = if enabled {
+            Color32::from_rgb(0x3a, 0x3a, 0x43)
+        } else {
+            BORDER
+        };
+        painter.rect_filled(track, 2.0, track_color);
+        let t = ((value - min) / (max - min)).clamp(0.0, 1.0) as f32;
+        let handle_x = left + (right - left) * t;
+        let fill = egui::Rect::from_min_max(
+            egui::pos2(left, center_y - 2.0),
+            egui::pos2(handle_x.max(left), center_y + 2.0),
+        );
+        painter.rect_filled(
+            fill,
+            2.0,
+            if enabled {
+                ACCENT
+            } else {
+                MUTED.gamma_multiply(0.45)
+            },
+        );
+        let hovered = enabled && (response.hovered() || response.dragged());
+        let handle_color = if !enabled {
+            MUTED
+        } else if hovered {
+            Color32::WHITE
+        } else {
+            TEXT
+        };
+        let handle_center = egui::pos2(handle_x, center_y);
+        painter.circle_filled(handle_center, 7.5, CARD);
+        painter.circle_filled(handle_center, 6.0, handle_color);
+    }
+    if enabled {
+        response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    (response, value)
+}
+
+/// Modern thin slider with orange fill from the left and a small filled round handle.
+pub fn modern_slider_u8(
+    ui: &mut egui::Ui,
+    value: &mut u8,
+    range: std::ops::RangeInclusive<u8>,
+    width: f32,
+) -> egui::Response {
+    let min = f64::from(*range.start());
+    let max = f64::from(*range.end());
+    let (response, new_value) = slider_raw(ui, f64::from(*value), min, max, 1.0, width);
+    if response.changed() {
+        *value = new_value.round().clamp(min, max) as u8;
+    }
+    response
+}
+
+pub fn modern_slider_f32(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    width: f32,
+) -> egui::Response {
+    let min = f64::from(*range.start());
+    let max = f64::from(*range.end());
+    let (response, new_value) = slider_raw(ui, f64::from(*value), min, max, f64::from(step), width);
+    if response.changed() {
+        *value = new_value as f32;
+    }
+    response
+}
+
+/// Fixed-width, right-aligned numeric value used beside sliders in a Grid.
+pub fn slider_value(ui: &mut egui::Ui, text: impl Into<String>) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(42.0, 22.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.label(
+                RichText::new(text.into())
+                    .size(12.0)
+                    .monospace()
+                    .color(TEXT),
+            );
+        },
+    );
+}
+
+fn parse_hex_color(hex: &str) -> Option<Color32> {
+    let trimmed = hex.trim().trim_start_matches('#');
+    if trimmed.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&trimmed[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&trimmed[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&trimmed[4..6], 16).ok()?;
+    Some(Color32::from_rgb(r, g, b))
+}
+
+/// Circular colour swatch with tooltip and a clear active-selection marker.
+pub fn color_swatch(ui: &mut egui::Ui, hex: &str, label: &str, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if selected {
+            painter.rect_filled(rect, 8.0, ACCENT.gamma_multiply(0.18));
+            painter.rect_stroke(
+                rect,
+                8.0,
+                Stroke::new(1.5, ACCENT),
+                egui::StrokeKind::Inside,
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, 8.0, CARD_HOVER);
+            painter.rect_stroke(
+                rect,
+                8.0,
+                Stroke::new(1.0, BORDER),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let color = parse_hex_color(hex).unwrap_or(TEXT);
+        let center = rect.center();
+        painter.circle_filled(center, 8.5, Color32::from_rgb(0x12, 0x12, 0x14));
+        painter.circle_filled(center, 7.5, color);
+        if selected {
+            let check_stroke = Stroke::new(1.8, ON_ACCENT);
+            painter.line_segment(
+                [
+                    center + egui::vec2(-3.2, 0.3),
+                    center + egui::vec2(-0.8, 3.0),
+                ],
+                check_stroke,
+            );
+            painter.line_segment(
+                [
+                    center + egui::vec2(-0.8, 3.0),
+                    center + egui::vec2(3.4, -2.6),
+                ],
+                check_stroke,
+            );
+        }
+    }
+    response
+        .on_hover_text(format!("{label} ({hex})"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}

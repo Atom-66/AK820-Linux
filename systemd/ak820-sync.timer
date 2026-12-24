@@ -1,11 +1,9 @@
 [Unit]
-Description=AK820-Linux: periodic Ajazz AK820 Pro sync (TFT clock, lighting)
+Description=AK820-Linux: one-shot startup Ajazz AK820 Pro sync (TFT clock, lighting)
 Documentation=https://github.com/Atom-66/AK820-Linux
 
 [Timer]
 OnStartupSec=5s
-OnUnitActiveSec=1h
-Persistent=true
 Unit=ak820-sync.service
 
 [Install]

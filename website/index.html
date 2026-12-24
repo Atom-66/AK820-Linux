@@ -233,15 +233,15 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     <div>
       <span class="eyebrow">Ajazz AK820 Pro · Linux · Rust</span>
       <h1>Lighting, TFT clock and background sync for the AK820 Pro.</h1>
-      <p class="lead">A tiny CLI plus a native Ajazz-styled GUI sharing one <code class="inline-code">config.toml</code> profile: live RGB preview, TFT image/GIF preview, keymaps and macros, profiles, tray, autostart and verified in-app updates. No Electron and no resident daemon: udev and a systemd user timer keep the TFT clock in sync.</p>
+      <p class="lead">A tiny CLI plus a native Ajazz-styled GUI sharing one <code class="inline-code">config.toml</code> profile: live RGB preview, TFT image/GIF preview, keymaps and macros, profiles, tray, autostart and verified in-app updates. No Electron and no resident daemon: udev and a one-shot systemd user timer sync the TFT clock at plug-in and login.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Download v0.4.0</a>
+        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Download v0.4.1</a>
         <a class="btn" href="#install">Install in one command</a>
         <a class="btn" href="#download">All packages</a>
       </div>
       <div class="hero-notes">
         <div class="note"><b>Confirmed on hardware</b><span>TFT clock sync and static RGB confirmed on wired 0C45:8009.</span></div>
-        <div class="note"><b>Zero-daemon sync</b><span>udev plug-in trigger + hourly oneshot timer, 100% idle in between.</span></div>
+        <div class="note"><b>Zero-daemon sync</b><span>udev plug-in trigger + one-shot startup timer, 100% idle in between.</span></div>
       </div>
     </div>
     <div class="hero-side">
@@ -290,7 +290,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <article class="card">
         <span class="mono">Background sync</span>
         <h3>No resident process</h3>
-        <p>Plugging the keyboard triggers a oneshot <code class="inline-code">ak820ctl apply</code>. A user timer also runs 5 s after login and hourly to correct drift after suspend.</p>
+        <p>Plugging the keyboard triggers a oneshot <code class="inline-code">ak820ctl apply</code>. A user timer also runs once 5 s after login; the keyboard RTC keeps counting time on its own, so no periodic refresh is needed.</p>
       </article>
       <article class="card">
         <span class="mono">RGB lighting</span>
@@ -310,11 +310,11 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     </div>
     <div class="shots">
       <figure>
-        <img src="shots/lighting.png?v=4" width="1260" height="840" alt="AK820-Linux GUI lighting tab with the Ajazz-style sidebar and live RGB keyboard preview" loading="lazy" />
+        <img src="shots/lighting.png?v=5" width="1260" height="840" alt="AK820-Linux GUI lighting tab with the Ajazz-style sidebar and live RGB keyboard preview" loading="lazy" />
         <figcaption>Lighting tab: live keyboard preview, effect, colour, brightness/speed/direction and white-balance/gamma correction — saved to the shared profile.</figcaption>
       </figure>
       <figure>
-        <img src="shots/keys.png?v=4" width="1260" height="840" alt="AK820-Linux GUI keys and macros tab with 75% keyboard layout, Base/Fn layers and macro editor" loading="lazy" />
+        <img src="shots/keys.png?v=5" width="1260" height="840" alt="AK820-Linux GUI keys and macros tab with 75% keyboard layout, Base/Fn layers and macro editor" loading="lazy" />
         <figcaption>Keys &amp; Macros tab: interactive 75% + knob + TFT layout, Base/Fn layers and macro sequences (local until HID frames are verified).</figcaption>
       </figure>
     </div>
@@ -337,7 +337,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <div class="sync-step">
         <span class="num">02 · login</span>
         <h3>Timer starts once</h3>
-        <p><code class="inline-code">ak820-sync.timer</code> fires 5 seconds after the timer starts and every hour after each run, with <code class="inline-code">Persistent=true</code>. The service is <code class="inline-code">Type=oneshot</code>.</p>
+        <p><code class="inline-code">ak820-sync.timer</code> fires once 5 seconds after it starts at login (<code class="inline-code">OnStartupSec=5s</code>) with no recurring schedule; the keyboard RTC keeps time on its own. The service is <code class="inline-code">Type=oneshot</code> and udev starts it again on plug-in.</p>
       </div>
       <div class="sync-step">
         <span class="num">03 · on demand</span>
@@ -390,17 +390,17 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     <div class="section-head">
       <span class="eyebrow">Download</span>
       <h2>Direct packages from GitHub Releases.</h2>
-      <p class="lead">Version 0.4.0. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
+      <p class="lead">Version 0.4.1. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
     </div>
     <div class="download-grid">
       <div class="asset-list">
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux_0.4.0_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/ak820-linux-0.4.0-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.0/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/ak820-linux-0.4.1-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/ak820-linux_0.4.1_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/ak820-linux-0.4.1-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/ak820-linux-0.4.1-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/ak820-linux-0.4.1-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.4.1/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
       </div>
       <div class="download-aside">
         <div class="card">
@@ -452,7 +452,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 
 <footer>
   <div class="wrap footer-row">
-    <span>AK820-Linux 0.4.0 · GPL-3.0-or-later · clean-room Rust implementation</span>
+    <span>AK820-Linux 0.4.1 · GPL-3.0-or-later · clean-room Rust implementation</span>
     <div class="footer-links">
       <a href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
       <a href="https://github.com/Atom-66/AK820-Linux/releases" rel="noopener">Releases</a>

@@ -21,7 +21,7 @@ use crate::protocol::{self, DateTime, Frame};
 use crate::settings::AppSettings;
 use crate::tft;
 use crate::update::{self, InstallOutcome, UpdateCheck};
-use eframe::egui::{self, Color32, RichText, Stroke};
+use eframe::egui::{self, RichText, Stroke};
 
 use theme::*;
 use tray::{TrayEvent, TrayHandle};
@@ -1063,7 +1063,7 @@ impl GuiApp {
 
     fn sidebar(&mut self, root_ui: &mut egui::Ui) {
         egui::Panel::left("sidebar")
-            .exact_size(212.0)
+            .exact_size(240.0)
             .frame(
                 egui::Frame::new()
                     .fill(PANEL)
@@ -1093,23 +1093,7 @@ impl GuiApp {
 
                 for tab in Tab::ALL {
                     let active = self.tab == tab;
-                    let fill = if active { ACCENT } else { Color32::TRANSPARENT };
-                    let text_color = if active { ON_ACCENT } else { TEXT };
-                    let icon_color = if active { ON_ACCENT } else { ACCENT };
-                    let button = egui::Button::new(
-                        RichText::new(format!("     {}", tab.label()))
-                            .size(13.0)
-                            .color(text_color)
-                            .strong(),
-                    )
-                    .fill(fill)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(6)
-                    .min_size(egui::vec2(184.0, 36.0));
-                    let response = ui.add(button);
-                    let icon_center = response.rect.left_center() + egui::vec2(19.0, 0.0);
-                    paint_tab_icon(ui.painter(), tab, icon_center, icon_color);
-                    if response.clicked() {
+                    if sidebar_nav(ui, tab, active).clicked() {
                         self.tab = tab;
                     }
                     ui.add_space(2.0);
@@ -1121,32 +1105,26 @@ impl GuiApp {
                             .size(10.5)
                             .color(MUTED),
                     );
+                    ui.add_space(6.0);
+                    let connected = !self.interfaces.is_empty();
+                    let status_color = if connected { OK } else { ERROR };
                     ui.horizontal(|ui| {
                         let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(12.0, 14.0), egui::Sense::hover());
-                        ui.painter().circle_filled(
-                            rect.center(),
-                            4.0,
-                            if self.interfaces.is_empty() {
-                                MUTED
-                            } else {
-                                OK
-                            },
-                        );
+                            ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
+                        ui.painter().circle_filled(rect.center(), 4.0, status_color);
                         ui.label(
-                            RichText::new(if self.interfaces.is_empty() {
-                                "Urządzenie: brak"
+                            RichText::new(if connected {
+                                "Połączono"
                             } else {
-                                "Urządzenie: podłączone"
+                                "Brak urządzenia"
                             })
-                            .size(11.0)
-                            .color(if self.interfaces.is_empty() {
-                                MUTED
-                            } else {
-                                OK
-                            }),
+                            .size(11.5)
+                            .strong()
+                            .color(status_color),
                         );
                     });
+                    ui.add_space(6.0);
+                    ui.separator();
                 });
             });
     }

@@ -138,10 +138,11 @@ impl GuiApp {
                         });
                 });
                 ui.add_space(4.0);
-                ui.add(
-                    egui::Slider::new(&mut self.profile.config.brightness, 0..=5)
-                        .text("Jasność RGB"),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Jasność RGB").size(12.5));
+                    modern_slider_u8(ui, &mut self.profile.config.brightness, 0..=5, 170.0);
+                    slider_value(ui, format!("{}/5", self.profile.config.brightness));
+                });
                 ui.horizontal(|ui| {
                     ui.label("Tryb RGB:");
                     let current =
@@ -174,7 +175,7 @@ impl GuiApp {
         ui.add_space(12.0);
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                section_title(ui, "Synchronizacja w tle");
+                section_title(ui, "Synchronizacja zegara");
                 let ok = self.timer.is_enabled() && self.timer.is_active();
                 status_pill(
                     ui,
@@ -198,15 +199,19 @@ impl GuiApp {
             ));
             ui.label(
                 RichText::new(
-                    "Timer systemd --user (Type=oneshot) synchronizuje zegar TFT przy starcie, \
-                     po podłączeniu klawiatury i co godzinę — bez stałego procesu w tle.",
+                    "Synchronizacja: przy uruchomieniu (timer oneshot 5 s po starcie sesji) i po \
+                     podłączeniu klawiatury (udev). Po ustawieniu zegar w klawiaturze sam odlicza \
+                     czas — bez stałego procesu w tle.",
                 )
                 .size(12.0)
                 .color(MUTED),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if primary_button(ui, "Włącz timer").clicked() {
+                if primary_button(ui, "Synchronizuj czas teraz").clicked() {
+                    self.sync_time_now();
+                }
+                if secondary_button(ui, "Włącz timer").clicked() {
                     self.enable_timer();
                 }
                 if secondary_button(ui, "Wyłącz timer").clicked() {
@@ -338,15 +343,17 @@ impl GuiApp {
         let mut save_only = false;
         card(ui, |ui| {
             section_title(ui, "Ustawienia podświetlenia");
-            ui.add_space(6.0);
-            ui.columns(2, |cols| {
-                cols[0].horizontal(|ui| {
+            ui.add_space(8.0);
+            egui::Grid::new("lighting_settings_grid")
+                .num_columns(4)
+                .spacing([12.0, 10.0])
+                .show(ui, |ui| {
                     ui.label("Efekt:");
                     let current =
                         protocol::light_mode_name(self.profile.config.rgb_mode).unwrap_or("?");
                     egui::ComboBox::from_id_salt("rgb_mode")
                         .selected_text(format!("{:02} — {current}", self.profile.config.rgb_mode))
-                        .width(210.0)
+                        .width(220.0)
                         .show_ui(ui, |ui| {
                             for (id, name) in LIGHT_MODES.iter().enumerate() {
                                 ui.selectable_value(
@@ -356,29 +363,29 @@ impl GuiApp {
                                 );
                             }
                         });
-                });
-                cols[1].horizontal(|ui| {
                     ui.label("Kolor:");
-                    let parsed = self.profile.config.rgb().unwrap_or(protocol::Rgb {
-                        r: 255,
-                        g: 128,
-                        b: 0,
+                    ui.horizontal(|ui| {
+                        let parsed = self.profile.config.rgb().unwrap_or(protocol::Rgb {
+                            r: 255,
+                            g: 128,
+                            b: 0,
+                        });
+                        let mut srgb = [parsed.r, parsed.g, parsed.b];
+                        if ui.color_edit_button_srgb(&mut srgb).changed() {
+                            self.profile.config.rgb_color =
+                                format!("#{:02x}{:02x}{:02x}", srgb[0], srgb[1], srgb[2]);
+                        }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.profile.config.rgb_color)
+                                .desired_width(92.0)
+                                .hint_text("#RRGGBB"),
+                        );
+                        if self.profile.config.rgb().is_err() {
+                            ui.colored_label(ERROR, "nieprawidłowy HEX");
+                        }
                     });
-                    let mut srgb = [parsed.r, parsed.g, parsed.b];
-                    if ui.color_edit_button_srgb(&mut srgb).changed() {
-                        self.profile.config.rgb_color =
-                            format!("#{:02x}{:02x}{:02x}", srgb[0], srgb[1], srgb[2]);
-                    }
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.profile.config.rgb_color)
-                            .desired_width(92.0)
-                            .hint_text("#RRGGBB"),
-                    );
-                    if self.profile.config.rgb().is_err() {
-                        ui.colored_label(ERROR, "nieprawidłowy HEX");
-                    }
-                });
-                cols[0].horizontal(|ui| {
+                    ui.end_row();
+
                     ui.label("Tryb koloru:");
                     egui::ComboBox::from_id_salt("rgb_color_mode")
                         .selected_text(if self.profile.config.rgb_color_mode == 0 {
@@ -386,6 +393,7 @@ impl GuiApp {
                         } else {
                             "Tęcza (rainbow)"
                         })
+                        .width(220.0)
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
                                 &mut self.profile.config.rgb_color_mode,
@@ -398,43 +406,53 @@ impl GuiApp {
                                 "Tęcza (rainbow)",
                             );
                         });
-                });
-                cols[1].horizontal(|ui| {
                     ui.label("Szybkie kolory:");
-                    for (label, hex) in [
-                        ("Pomarańcz", "#ff7a00"),
-                        ("Czerwień", "#ff3030"),
-                        ("Zieleń", "#22c55e"),
-                        ("Błękit", "#2f81f7"),
-                        ("Fiolet", "#a855f7"),
-                        ("Biel", "#ffffff"),
-                    ] {
-                        if ui.selectable_label(false, label).clicked() {
-                            self.profile.config.rgb_color = hex.to_owned();
+                    ui.horizontal(|ui| {
+                        let selected_hex =
+                            self.profile.config.rgb_color.trim().to_ascii_lowercase();
+                        for (label, hex) in [
+                            ("Pomarańcz", "#ff7a00"),
+                            ("Czerwień", "#ff3030"),
+                            ("Zieleń", "#22c55e"),
+                            ("Błękit", "#2f81f7"),
+                            ("Fiolet", "#a855f7"),
+                            ("Biel", "#ffffff"),
+                        ] {
+                            if color_swatch(ui, hex, label, selected_hex == hex).clicked() {
+                                self.profile.config.rgb_color = hex.to_owned();
+                            }
                         }
-                    }
+                    });
+                    ui.end_row();
                 });
-            });
-            ui.add_space(6.0);
-            ui.columns(2, |cols| {
-                cols[0].add(
-                    egui::Slider::new(&mut self.profile.config.brightness, 0..=5)
-                        .text("Jasność (0–5)"),
-                );
-                cols[0].add(
-                    egui::Slider::new(&mut self.profile.config.speed, 0..=5)
-                        .text("Prędkość efektu (0–5)"),
-                );
-                cols[1].add(
-                    egui::Slider::new(&mut self.profile.config.direction, 0..=3)
-                        .text("Kierunek animacji (0–3)"),
-                );
-                cols[1].label(
-                    RichText::new("Efekty i kolory z tabeli rgb-keyboard.xml (PROTOCOL.md §3).")
-                        .size(11.5)
-                        .color(MUTED),
-                );
-            });
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(8.0);
+            egui::Grid::new("lighting_sliders_grid")
+                .num_columns(3)
+                .spacing([14.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label("Jasność (0–5):");
+                    modern_slider_u8(ui, &mut self.profile.config.brightness, 0..=5, 220.0);
+                    slider_value(ui, format!("{}/5", self.profile.config.brightness));
+                    ui.end_row();
+
+                    ui.label("Prędkość efektu (0–5):");
+                    modern_slider_u8(ui, &mut self.profile.config.speed, 0..=5, 220.0);
+                    slider_value(ui, format!("{}/5", self.profile.config.speed));
+                    ui.end_row();
+
+                    ui.label("Kierunek animacji (0–3):");
+                    modern_slider_u8(ui, &mut self.profile.config.direction, 0..=3, 220.0);
+                    slider_value(ui, format!("{}/3", self.profile.config.direction));
+                    ui.end_row();
+                });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Efekty i kolory z tabeli rgb-keyboard.xml (PROTOCOL.md §3).")
+                    .size(11.5)
+                    .color(MUTED),
+            );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if primary_button(ui, "Zastosuj i zapisz").clicked() {
@@ -479,30 +497,42 @@ impl GuiApp {
             let enabled = self.settings.preview_corrected;
             ui.add_enabled_ui(enabled, |ui| {
                 let corr = &mut self.settings.rgb_correction;
-                if ui
-                    .add(egui::Slider::new(&mut corr.r_gain, 0.2..=2.5).text("Kanał R (gain)"))
-                    .changed()
-                {
-                    settings_changed = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut corr.g_gain, 0.2..=2.5).text("Kanał G (gain)"))
-                    .changed()
-                {
-                    settings_changed = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut corr.b_gain, 0.2..=2.5).text("Kanał B (gain)"))
-                    .changed()
-                {
-                    settings_changed = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut corr.gamma, 0.3..=3.0).text("Gamma"))
-                    .changed()
-                {
-                    settings_changed = true;
-                }
+                egui::Grid::new("preview_correction_grid")
+                    .num_columns(3)
+                    .spacing([14.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label("Kanał R (gain):");
+                        if modern_slider_f32(ui, &mut corr.r_gain, 0.2..=2.5, 0.01, 220.0).changed()
+                        {
+                            settings_changed = true;
+                        }
+                        slider_value(ui, format!("{:.2}", corr.r_gain));
+                        ui.end_row();
+
+                        ui.label("Kanał G (gain):");
+                        if modern_slider_f32(ui, &mut corr.g_gain, 0.2..=2.5, 0.01, 220.0).changed()
+                        {
+                            settings_changed = true;
+                        }
+                        slider_value(ui, format!("{:.2}", corr.g_gain));
+                        ui.end_row();
+
+                        ui.label("Kanał B (gain):");
+                        if modern_slider_f32(ui, &mut corr.b_gain, 0.2..=2.5, 0.01, 220.0).changed()
+                        {
+                            settings_changed = true;
+                        }
+                        slider_value(ui, format!("{:.2}", corr.b_gain));
+                        ui.end_row();
+
+                        ui.label("Gamma:");
+                        if modern_slider_f32(ui, &mut corr.gamma, 0.3..=3.0, 0.01, 220.0).changed()
+                        {
+                            settings_changed = true;
+                        }
+                        slider_value(ui, format!("{:.2}", corr.gamma));
+                        ui.end_row();
+                    });
             });
             if secondary_button(ui, "Reset korekcji").clicked() {
                 self.settings.rgb_correction = lighting::RgbCorrection::default();
@@ -1852,7 +1882,10 @@ impl GuiApp {
                 });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if primary_button(ui, "Włącz timer (enable --now)").clicked() {
+                if primary_button(ui, "Synchronizuj czas teraz").clicked() {
+                    self.sync_time_now();
+                }
+                if secondary_button(ui, "Włącz timer (enable --now)").clicked() {
                     self.enable_timer();
                 }
                 if secondary_button(ui, "Wyłącz timer (disable --now)").clicked() {
@@ -1861,8 +1894,9 @@ impl GuiApp {
             });
             muted_label(
                 ui,
-                "Timer jest jednorazowy (Type=oneshot) — brak procesu w tle; wyzwalany przy \
-                 starcie, po podłączeniu klawiatury i co godzinę (ak820-sync.timer).",
+                "Synchronizacja: przy uruchomieniu (jednorazowy timer oneshot 5 s po starcie sesji) \
+                 i po podłączeniu klawiatury (udev). Zegar w klawiaturze sam odlicza czas — bez \
+                 stałego procesu w tle (ak820-sync.timer).",
             );
         });
         if do_refresh_units {

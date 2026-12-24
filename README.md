@@ -33,7 +33,8 @@ keyboard's vendor HID feature reports and provides:
     falling back to time sync only when no profile exists,
   * `--dry-run` — print the raw 65-byte hex frames without touching the device.
 * `systemd/ak820-sync.{service,timer}` — oneshot user units, no background
-  daemon: run at login, hourly, and on keyboard plug-in via udev.
+  daemon: one-shot sync at login and on keyboard plug-in via udev (no
+  repeating schedule; the keyboard RTC keeps time on its own).
 
 Website: <https://ak820.atomicmc.pl> · Protocol:
 [PROTOCOL.md](PROTOCOL.md). Frames were reconstructed from static analysis of
@@ -152,9 +153,11 @@ standard seat rules apply the tag. Check with `getfacl /dev/hidraw9`.
 
 ## Low-resource background sync (`systemd --user`)
 
-The installer enables the timer automatically. The timer is transient:
-systemd starts a `Type=oneshot` service and no process stays in memory
-between runs.
+The installer enables and starts the startup timer automatically. The timer
+and service are transient oneshot units: no process stays in memory between
+runs, and the TFT clock is synchronized once at session start and whenever the
+keyboard is plugged in via udev. The keyboard's own RTC keeps counting time
+after that first sync, so no repeating schedule is needed.
 
 ```sh
 systemctl --user list-timers ak820-sync.timer
@@ -169,10 +172,10 @@ systemctl --user daemon-reload
 systemctl --user enable --now ak820-sync.timer
 ```
 
-Timer schedule: `OnStartupSec=5s` (5 s after the timer starts at login),
-`OnUnitActiveSec=1h` (hourly to counter TFT clock drift after suspend/resume),
-`Persistent=true`. The packaged service runs `/usr/bin/ak820ctl apply`, and
-the package ships a user preset enabling the timer.
+Timer schedule: a single `OnStartupSec=5s` (5 s after the timer starts at
+login), with no recurring trigger. The packaged service runs
+`/usr/bin/ak820ctl apply`, udev starts the same oneshot service on plug-in,
+and the package ships a user preset enabling the timer for the startup sync.
 
 ## Profile (`~/.config/ak820-linux/config.toml`)
 
