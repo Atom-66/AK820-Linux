@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820ctl
-Version:        0.2.2
+Version:        0.2.3
 Release:        1
 Summary:        Control Ajazz AK820 Pro backlight and TFT clock (CLI + native GUI)
 License:        GPL-3.0-or-later
@@ -57,7 +57,10 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820ctl/PROTOCOL.md
 
 %changelog
-* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.2-1
+* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.3-1
+- Installer exits 0 after --uninstall/--purge (EXIT trap cleanup with unset TMP).
+
+* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.3-1
 - Declare all X11 cursor/input runtime dependencies so the native GUI starts on minimal installs.
 
 * Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.2.1-1

@@ -171,7 +171,10 @@ asset_url() { printf 'https://github.com/%s/releases/download/%s/%s' "$REPO" "$T
 
 # ---------------- assets / verification ----------------
 TMP=""
-cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
+cleanup() {
+  if [ -n "${TMP:-}" ]; then rm -rf -- "$TMP"; fi
+  return 0
+}
 trap cleanup EXIT
 
 download_asset() {
