@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.3.0
+Version:        0.3.1
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -64,6 +64,10 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/PROTOCOL.md
 
 %changelog
+* Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.3.1-1
+- Replace the logo pack with the corrected AK820-Linux assets (horizontal
+  wordmark no longer shows the old ak820ctl name) and refresh packaged icons.
+
 * Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.3.0-1
 - Rename project, repository and GUI binary to AK820-Linux / ak820-linux;
   keep the ak820ctl CLI name for systemd/udev compatibility.

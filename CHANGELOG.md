@@ -5,6 +5,15 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-24
+
+### Fixed
+
+- Replaced the logo pack with the corrected AK820-Linux package: the
+  horizontal `logo.svg` / `logo-2304.png` lockups in every variant now show
+  the `AK820-Linux` wordmark instead of the old `ak820ctl` name, and packaged
+  app icons were re-synced from the supplied web icon set.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
@@ -132,5 +141,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - udev rule for unprivileged hidraw access (`udev/99-ajazz-ak820-pro.rules`).
 - Unit tests for wire-framing, lighting and clock payload builders.
 
+[0.3.1]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.3.0
 [0.1.0]: https://github.com/Atom-66/AK820-Linux/releases/tag/v0.1.0

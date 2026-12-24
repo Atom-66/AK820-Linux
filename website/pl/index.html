@@ -19,20 +19,20 @@
 <meta property="og:url" content="https://ak820.atomicmc.pl/pl/" />
 <meta property="og:locale" content="pl_PL" />
 <meta property="og:locale:alternate" content="en_US" />
-<meta property="og:image" content="https://ak820.atomicmc.pl/og-image.png?v=2" />
+<meta property="og:image" content="https://ak820.atomicmc.pl/og-image.png?v=3" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="AK820-Linux — sterowanie Ajazz AK820 Pro na Linux" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="AK820-Linux — sterowanie Ajazz AK820 Pro na Linux" />
 <meta name="twitter:description" content="Podświetlenie RGB, zegar TFT, wspólny profil i synchronizacja udev/systemd bez demona dla Ajazz AK820 Pro." />
-<meta name="twitter:image" content="https://ak820.atomicmc.pl/og-image.png?v=2" />
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
-<link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png?v=2" />
-<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png?v=2" />
-<link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png?v=2" />
-<link rel="icon" href="/favicon.ico?v=2" sizes="any" />
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+<meta name="twitter:image" content="https://ak820.atomicmc.pl/og-image.png?v=3" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+<link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png?v=3" />
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png?v=3" />
+<link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png?v=3" />
+<link rel="icon" href="/favicon.ico?v=3" sizes="any" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
 <script>document.documentElement.classList.add("js");</script>
 <style>
 @font-face{
@@ -114,6 +114,10 @@ p{margin:0;color:var(--color-text-muted)}
 .lead{font-size:16px;line-height:1.65}
 .hero{padding:var(--space-8) 0 var(--space-7);border-bottom:1px solid var(--color-border)}
 .hero-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:var(--space-7);align-items:start}
+.hero-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.hero-brand{padding:20px 22px;display:flex;flex-direction:column;gap:10px}
+.hero-brand img{max-width:340px}
+.hero-brand figcaption{padding:0;border-top:0;font-family:var(--font-mono);font-size:12px;color:var(--color-text-muted)}
 .hero h1{margin:16px 0 16px}
 .hero .lead{max-width:620px}
 .hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
@@ -125,7 +129,7 @@ p{margin:0;color:var(--color-text-muted)}
 .terminal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--color-border);font-family:var(--font-mono);font-size:12px;color:var(--color-text-muted)}
 .copy-btn{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);background:var(--color-bg);color:var(--color-text);font-family:var(--font-mono);font-size:12px;cursor:pointer}
 .copy-btn:hover{border-color:var(--color-accent);color:var(--color-accent-strong)}
-.code-block{margin:0;padding:16px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.7;color:var(--color-text);white-space:pre}
+.code-block{margin:0;padding:16px;overflow-x:auto;font-family:var(--font-mono);font-size:13px;line-height:1.7;color:var(--color-text);white-space:pre-wrap;overflow-wrap:anywhere}
 .code-block .c{color:var(--color-text-muted)}
 .code-block .p{color:var(--color-accent-strong)}
 .hero-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
@@ -143,6 +147,10 @@ section{padding:var(--space-7) 0;border-bottom:1px solid var(--color-border)}
 .install-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:var(--space-6);align-items:start}
 .install-note{margin-top:14px;font-size:14px;line-height:1.6;color:var(--color-text-muted)}
 .install-note code,.inline-code{font-family:var(--font-mono);font-size:.88em;color:var(--color-text)}
+.req-list{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--color-border);display:grid;gap:8px}
+.req-list div{display:grid;grid-template-columns:108px minmax(0,1fr);gap:12px}
+.req-list dt{font-family:var(--font-mono);font-size:12px;color:var(--color-accent-strong);letter-spacing:.03em;line-height:1.8}
+.req-list dd{margin:0;font-size:14px;line-height:1.6;color:var(--color-text-muted)}
 .shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:var(--space-5)}
 figure{margin:0;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);overflow:hidden}
 figure img{width:100%;height:auto}
@@ -186,6 +194,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
   .hero{padding-top:var(--space-6)}
   section{padding:var(--space-6) 0}
   .hero-actions .btn{width:100%}
+  .req-list div{grid-template-columns:1fr;gap:2px}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
@@ -198,7 +207,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 <header class="site-header">
   <div class="bar">
     <a class="brand" href="/pl/" aria-label="AK820-Linux — strona główna">
-      <img src="/logo.svg?v=2" width="32" height="32" alt="" />
+      <img src="/logo.svg?v=3" width="32" height="32" alt="" />
       AK820-Linux
     </a>
     <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="primary-nav" aria-label="Otwórz nawigację">☰</button>
@@ -225,7 +234,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <h1>Podświetlenie, zegar TFT i synchronizacja w tle dla AK820 Pro.</h1>
       <p class="lead">Minimalne CLI i natywne GUI egui korzystające ze wspólnego pliku <code class="inline-code">config.toml</code>. Bez Electrona i bez stałego demona: udev oraz timer użytkownika systemd pilnują zegara TFT, a reszta działa tylko wtedy, gdy ją uruchomisz.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Pobierz v0.3.0</a>
+        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Pobierz v0.3.1</a>
         <a class="btn" href="#install">Instalacja jedną komendą</a>
         <a class="btn" href="#download">Wszystkie pakiety</a>
       </div>
@@ -234,7 +243,11 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
         <div class="note"><b>Zero demona w tle</b><span>Trigger udev po podłączeniu + godzinny timer oneshot, pomiędzy zero procesów.</span></div>
       </div>
     </div>
-    <div>
+    <div class="hero-side">
+      <figure class="hero-brand">
+        <img src="/brand-lockup.svg?v=3" width="943" height="208" alt="Logo AK820-Linux: symbol klawiatury 75% z napisem AK820-Linux" />
+        <figcaption>Natywne GUI i lekkie CLI w Rust dla Ajazz AK820 Pro</figcaption>
+      </figure>
       <div class="terminal">
         <div class="terminal-head">
           <span>Instalacja lub aktualizacja na Garuda / Arch</span>
@@ -244,10 +257,12 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 <span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
 
 <span class="c"># deinstalacja (zostawia ~/.config/ak820-linux)</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash \
+    -s -- --uninstall
 
 <span class="c"># deinstalacja z usunięciem konfiguracji</span>
-<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge</pre>
+<span class="p">$</span> curl -fsSL https://ak820.atomicmc.pl/install.sh | bash \
+    -s -- --uninstall --purge</pre>
       </div>
     </div>
   </div>
@@ -294,11 +309,11 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     </div>
     <div class="shots">
       <figure>
-        <img src="/shots/lighting.png?v=2" width="1000" height="760" alt="GUI ak820-linux, zakładka Podświetlenie z wyborem efektu, kolorem i suwakami jasności, prędkości i kierunku" loading="lazy" />
+        <img src="/shots/lighting.png?v=3" width="1000" height="760" alt="GUI ak820-linux, zakładka Podświetlenie z wyborem efektu, kolorem i suwakami jasności, prędkości i kierunku" loading="lazy" />
         <figcaption>Zakładka Podświetlenie: efekt, kolor HEX/RGB, tryb koloru i suwaki — zapis do wspólnego profilu.</figcaption>
       </figure>
       <figure>
-        <img src="/shots/keys.png?v=2" width="1000" height="760" alt="GUI ak820-linux, zakładka Klawisze z siatką klawiatury 75% i mapowaniem CapsLock" loading="lazy" />
+        <img src="/shots/keys.png?v=3" width="1000" height="760" alt="GUI ak820-linux, zakładka Klawisze z siatką klawiatury 75% i mapowaniem CapsLock" loading="lazy" />
         <figcaption>Zakładka Klawisze: siatka 75% (82 klawisze + pokrętło) oraz lokalne wpisy mapowania w profilu.</figcaption>
       </figure>
     </div>
@@ -339,6 +354,11 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
       <h2 style="margin:12px 0 10px;">Jedna komenda na Garuda.</h2>
       <p class="lead">Publiczny instalator pobiera najnowszy stabilny GitHub Release, weryfikuje podpis Ed25519 pliku <code class="inline-code">SHA256SUMS</code> oraz SHA-256 pakietu, a następnie instaluje natywny pakiet przez <code class="inline-code">pacman</code> na Arch/Garuda, <code class="inline-code">dnf</code> na Fedorze i <code class="inline-code">apt</code> na Debianie/Ubuntu.</p>
       <p class="install-note">Możesz najpierw przeczytać skrypt: <a href="/install.sh">ak820.atomicmc.pl/install.sh</a>. Ponowne uruchomienie tej samej komendy bezpiecznie aktualizuje pakiet i zachowuje konfigurację. Pakiety do ręcznego pobrania są dostępne w sekcji <a href="#download">Pobieranie</a>.</p>
+      <dl class="req-list">
+        <div><dt>Klawiatura</dt><dd>Ajazz AK820 Pro — USB <code class="inline-code">0c45:8009</code> / <code class="inline-code">0c45:800a</code> lub dongle <code class="inline-code">0c45:fdfd</code> 2,4 GHz.</dd></div>
+        <div><dt>System</dt><dd>Linux x86_64 z menedżerem użytkownika systemd; sesja X11 lub Wayland/OpenGL dla okna GUI.</dd></div>
+        <div><dt>Dostęp</dt><dd>Reguła udev z pakietu nadaje Twojemu użytkownikowi ACL <code class="inline-code">uaccess</code>, więc CLI i timer działają bez sudo.</dd></div>
+      </dl>
     </div>
     <div>
       <div class="terminal">
@@ -369,17 +389,17 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
     <div class="section-head">
       <span class="eyebrow">Pobieranie</span>
       <h2>Bezpośrednie pakiety z GitHub Releases.</h2>
-      <p class="lead">Wersja 0.3.0. Sumy kontrolne są podpisane kluczem wydania Atom-66; pakiety do ręcznej instalacji pozostają dostępne obok instalatora jednokomendowego.</p>
+      <p class="lead">Wersja 0.3.1. Sumy kontrolne są podpisane kluczem wydania Atom-66; pakiety do ręcznej instalacji pozostają dostępne obok instalatora jednokomendowego.</p>
     </div>
     <div class="download-grid">
       <div class="asset-list">
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-1-x86_64.pkg.tar.zst"><b>Pakiet Arch / Garuda</b><span>.pkg.tar.zst ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux_0.3.0_amd64.deb"><b>Pakiet Debian / Ubuntu</b><span>.deb ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-1.x86_64.rpm"><b>Pakiet Fedora</b><span>.rpm ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-x86_64-linux.tar.gz"><b>Ogólne binaria Linux</b><span>.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/ak820-linux-0.3.0-src.tar.gz"><b>Archiwum źródeł</b><span>src.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/SHA256SUMS"><b>Sumy kontrolne</b><span>SHA256SUMS ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.0/SHA256SUMS.sig"><b>Podpis Ed25519</b><span>SHA256SUMS.sig ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-1-x86_64.pkg.tar.zst"><b>Pakiet Arch / Garuda</b><span>.pkg.tar.zst ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux_0.3.1_amd64.deb"><b>Pakiet Debian / Ubuntu</b><span>.deb ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-1.x86_64.rpm"><b>Pakiet Fedora</b><span>.rpm ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-x86_64-linux.tar.gz"><b>Ogólne binaria Linux</b><span>.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/ak820-linux-0.3.1-src.tar.gz"><b>Archiwum źródeł</b><span>src.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/SHA256SUMS"><b>Sumy kontrolne</b><span>SHA256SUMS ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.3.1/SHA256SUMS.sig"><b>Podpis Ed25519</b><span>SHA256SUMS.sig ↓</span></a>
       </div>
       <div class="download-aside">
         <div class="card">
@@ -431,7 +451,7 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 
 <footer>
   <div class="wrap footer-row">
-    <span>AK820-Linux 0.3.0 · GPL-3.0-or-later · implementacja Rust clean-room</span>
+    <span>AK820-Linux 0.3.1 · GPL-3.0-or-later · implementacja Rust clean-room</span>
     <div class="footer-links">
       <a href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
       <a href="https://github.com/Atom-66/AK820-Linux/releases" rel="noopener">Wydania</a>

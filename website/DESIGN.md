@@ -58,7 +58,18 @@ in sync). Token names match the shared v3 contract.
 - **Terminal/code block:** surface card with hairline border, mono header row,
   copy button (`data-copy`, inline JS with textarea fallback) and preformatted
   commands. The one-command install line is repeated verbatim on both language
-  pages and in the header/hero copy button.
+  pages and in the header/hero copy button. Long commands break with an explicit
+  shell continuation (`\` + 4-space indent) and `.code-block` wraps
+  (`white-space:pre-wrap; overflow-wrap:anywhere`) so nothing is clipped.
+- **Hero brand visual:** `brand-lockup.svg` is the `na-ciemne` horizontal lockup
+  from the project logo pack (`assets/logo/na-ciemne/logo.svg`, symbol +
+  `AK820-Linux` wordmark). It sits in a `.hero-brand` figure at the top of the
+  right hero column (`.hero-side`), above the install terminal, max 340px wide,
+  with a mono caption. The header keeps the square `logo.svg` mark (same glyph
+  as `favicon.svg`).
+- **Requirements list:** `.req-list` is a `<dl>` under the Install lead paragraph
+  — label/value rows (Keyboard / System / Access, PL: Klawiatura / System /
+  Dostęp), 108px mono label column, hairline top divider, single column ≤ 520px.
 - **Cards:** `.card`, `.note`, `.sync-step`, `.asset` — 8px radius, 1 px border,
   surface fill; no shadows, gradients, glass or pill radii.
 - **Screenshots:** `shots/lighting.png` and `shots/keys.png` are genuine captures
@@ -66,7 +77,7 @@ in sync). Token names match the shared v3 contract.
   their width/height attributes and captions accurate in both languages.
 - **Language:** `/` (EN) and `/pl/` (PL) keep exactly the same section ids
   (`top`, `features`, `sync`, `install`, `download`, `faq`) and matching content.
-- **Downloads:** every link points at the pinned `v0.3.0` GitHub Release assets
+- **Downloads:** every link points at the pinned `v0.3.1` GitHub Release assets
   (Arch `.pkg.tar.zst`, Debian `.deb`, Fedora `.rpm`, generic tarball, source
   archive, `SHA256SUMS`, `SHA256SUMS.sig`).
 
