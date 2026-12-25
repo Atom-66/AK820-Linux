@@ -42,6 +42,10 @@ pub const POLL_INTERVAL_MS: u64 = 8;
 const QUERY_ACK_DELAY_MS: u64 = 5;
 /// Pause before sending the closing `04 02` commit (captured ~37 ms).
 const SAVE_DELAY_MS: u64 = 30;
+/// Worst-case settle wait after raising `pause` so an in-flight `Saving`
+/// (`SAVE_DELAY_MS` + `04 02` + `QUERY_ACK_DELAY_MS`) or `POLL_INTERVAL_MS`
+/// step finishes before the GUI opens the control HID interface for writes.
+pub const PAUSE_SETTLE_MS: u64 = SAVE_DELAY_MS + QUERY_ACK_DELAY_MS + POLL_INTERVAL_MS + 5;
 /// Non-block responses (short echo, ACK) tolerated before the first block.
 const MAX_DRAIN_READS: u8 = 6;
 /// Number of 64-byte colour blocks returned by `04 F5` (`payload[8] = 9`).

@@ -1154,7 +1154,7 @@ impl GuiApp {
     pub fn transmit(&mut self, frames: &[Frame]) -> Result<(), String> {
         let lang = self.settings.language;
         self.live_pause.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(live_rgb::POLL_INTERVAL_MS + 5));
+        std::thread::sleep(Duration::from_millis(live_rgb::PAUSE_SETTLE_MS));
         let result = (|| {
             let api = device::api()?;
             self.interfaces = device::find_interfaces(&api);
@@ -1319,7 +1319,7 @@ impl GuiApp {
         };
         let screen_path = screen.path_display();
         self.live_pause.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(live_rgb::POLL_INTERVAL_MS + 5));
+        std::thread::sleep(Duration::from_millis(live_rgb::PAUSE_SETTLE_MS));
         let result = device::send_screen_upload(&hid, &screen_path, slot, &blob);
         self.live_pause.store(false, Ordering::SeqCst);
         match result {
