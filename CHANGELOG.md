@@ -5,6 +5,20 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.6] - 2026-12-26
+
+### Fixed
+
+- The GUI now waits `live_rgb::PAUSE_SETTLE_MS` after raising the live-preview
+  pause flag, covering the worst-case in-flight `Saving` cycle
+  (`SAVE_DELAY_MS` + `04 02` commit + `QUERY_ACK_DELAY_MS`) plus one poll step
+  so a Save phase can no longer race the control HID interface open for GUI
+  writes.
+- Lighting mode numbers shown in the GUI now match the physical AK820 Pro TFT
+  menu 1:1 (`LIGHT_MODES_KEYBOARD_ORDER`, `light_mode_keyboard_number`,
+  `light_mode_from_keyboard_number`): keyboard `00`..`19` map to the same wire
+  mode IDs used on HID `0x04`, with unit tests covering all 20 entries.
+
 ## [0.7.5] - 2026-12-25
 
 ### Fixed

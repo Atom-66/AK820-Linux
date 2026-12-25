@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.5
+Version:        0.7.6
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,12 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Sat Dec 26 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.6-1
+- Extend the live-preview pause settle time (`PAUSE_SETTLE_MS`) so an in-flight
+  Save phase (`SAVE_DELAY_MS` + `04 02` commit + `QUERY_ACK_DELAY_MS`) or poll
+  step finishes before the GUI opens the control HID interface for writes.
+- Match the GUI lighting mode numbers 1:1 with the physical AK820 Pro TFT
+  menu (`00`..`19`) while keeping wire mode IDs unchanged.
 * Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.5-1
 - Fix live preview stuck forever: run the real vendor 04 F5 read transaction on
   the control collection (SET 04 F5 arg8=9, drain echo/ACK, 9 x 65-byte

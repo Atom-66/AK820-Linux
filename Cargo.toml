@@ -1,6 +1,6 @@
 [package]
 name = "ak820-linux"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 description = "AK820-Linux — control Ajazz AK820 Pro backlight and TFT clock over USB HID"
 license = "GPL-3.0-or-later"
