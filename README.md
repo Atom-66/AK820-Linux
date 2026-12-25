@@ -332,7 +332,12 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   `00` + 16 × `[index, R, G, B]` or the 64-byte payload Linux hidraw returns
   for the unnumbered report; nine rotating blocks covering `0x00..0x8F` at
   ~6 Hz, 81 key LEDs mapped 1:1 from the vendor 75% layout; extra live address
-  `0x6E` is not a key). Live device colours take precedence verbatim for every
+  `0x6E` is not a key). The poller discovers every unique vendor HID
+  collection (`0xFFFF` vendor interface, `0xFF68` screen, `0xFF13` control),
+  probes them in order, rotates after repeated invalid/ACK replies, and locks
+  onto the one returning valid colour blocks (never the boot keyboard
+  interface when vendor collections exist). Live device colours take
+  precedence verbatim for every
   effect mode and are never replaced by per-key overrides or WB/gamma
   correction. While a connected keyboard's first complete table is pending,
   the preview stays unlit and shows `Waiting for live GET_FEATURE`; it never

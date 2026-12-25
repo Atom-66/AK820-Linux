@@ -5,6 +5,28 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.4] - 2026-12-25
+
+### Fixed
+
+- Live preview could stay on `Waiting for live GET_FEATURE` forever on a
+  connected USB keyboard because the poller only opened the vendor control
+  collection (`usage_page 0xFF13`). That collection answers `GET_FEATURE` with
+  command/status ACKs rather than the rotating live colour blocks, so the nine
+  blocks never completed. The poller now discovers every unique vendor HID
+  collection (`0xFFFF` vendor interface, `0xFF68` screen, `0xFF13` control),
+  probes them in order, rotates after repeated invalid reports, and locks onto
+  the collection that returns valid 16-record colour blocks (re-probing if it
+  errors or is unplugged). The boot keyboard interface is never polled when
+  vendor collections exist.
+- The waiting caption now shows the live request count, last raw 16-byte
+  sample and that all HID collections are being probed; `AK820_LIVE_DEBUG=1`
+  logs each opened collection, the collection that yields the colour table and
+  the path on every report sample.
+- A focused window keeps polling even if the compositor reports it occluded,
+  so live colours resume while the user is looking at the Lighting/Per-Key
+  page instead of waiting indefinitely for an occlusion change.
+
 ## [0.7.3] - 2026-12-25
 
 ### Fixed

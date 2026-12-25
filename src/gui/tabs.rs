@@ -583,11 +583,12 @@ impl GuiApp {
                                 if let Some(error) = &live_state.error {
                                     trf!(lang, "Connected, live GET_FEATURE error: {}", error)
                                 } else {
-                                    tr!(
+                                    trf!(
                                         lang,
-                                        "Connected — waiting for live GET_FEATURE colour frames."
+                                        "Connected — waiting for live GET_FEATURE (requests {}, raw {}; probing all HID collections).",
+                                        live_state.requests,
+                                        live_state.raw_hex16()
                                     )
-                                    .to_owned()
                                 }
                             }
                             PreviewSource::OfflineFallback => {

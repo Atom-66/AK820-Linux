@@ -302,7 +302,7 @@ fn poll_loop_with<S: ColorSource>(
                             || (valid && state.frames > 0 && state.frames % 540 == 0))
                     {
                         eprintln!(
-                            "ak820-live: GET_FEATURE len={} raw16={} valid={} transport={:?} connected={} ready={} frames={} requests={}",
+                            "ak820-live: GET_FEATURE len={} raw16={} valid={} transport={:?} connected={} ready={} frames={} requests={} path={}",
                             state.raw_len,
                             state.raw_hex16(),
                             valid,
@@ -311,6 +311,7 @@ fn poll_loop_with<S: ColorSource>(
                             state.ready,
                             state.frames,
                             state.requests,
+                            state.device_path.as_deref().unwrap_or("-"),
                         );
                         if valid {
                             logged_valid += 1;
@@ -389,48 +390,220 @@ impl ColorSource for ReplaySource {
     }
 }
 
+/// Invalid reports tolerated on one interface before probing the next HID
+/// collection. Some collections answer GET_FEATURE with command echoes or
+/// ACKs instead of the live colour table; probing must not stop at the first
+/// openable interface.
+const INVALID_REPORTS_BEFORE_ROTATE: u32 = 12;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LiveCandidate {
+    path: String,
+    usage_page: u16,
+    usage: u16,
+}
+
+/// Unique HID interfaces ordered for live-colour probing. Vendor-defined
+/// collections are tried before the keyboard boot interface; the control
+/// collection is attempted last among them because its GET_FEATURE replies
+/// can be command ACKs, while the colour table may live on another vendor
+/// collection.
+fn live_candidates(interfaces: &[device::Interface]) -> Vec<LiveCandidate> {
+    let mut by_path: std::collections::BTreeMap<String, (u8, LiveCandidate)> =
+        std::collections::BTreeMap::new();
+    for interface in interfaces {
+        let path = interface.path_display();
+        let rank = if interface.usage_page >= 0xff00 {
+            if interface.usage_page == device::USAGE_PAGE_CONTROL {
+                2
+            } else {
+                0
+            }
+        } else if interface.usage_page == 0 {
+            1
+        } else {
+            3
+        };
+        let candidate = LiveCandidate {
+            path: path.clone(),
+            usage_page: interface.usage_page,
+            usage: interface.usage,
+        };
+        match by_path.get(&path) {
+            Some((old_rank, _)) if *old_rank <= rank => {}
+            _ => {
+                by_path.insert(path, (rank, candidate));
+            }
+        }
+    }
+    if by_path.values().any(|(rank, _)| *rank <= 2) {
+        // Prefer vendor-defined collections when the device exposes any;
+        // avoid sending GET_FEATURE to the boot keyboard interface.
+        by_path.retain(|_, (rank, _)| *rank <= 2);
+    }
+    let mut candidates: Vec<(u8, LiveCandidate)> = by_path.into_values().collect();
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.path.cmp(&b.1.path)));
+    candidates
+        .into_iter()
+        .map(|(_, candidate)| candidate)
+        .collect()
+}
+
+fn discover_candidates() -> Result<Vec<LiveCandidate>, String> {
+    let mut api = device::api()?;
+    let _ = api.refresh_devices();
+    let interfaces = device::find_interfaces(&api);
+    Ok(live_candidates(&interfaces))
+}
+
 struct HidSource {
     shared: SharedLive,
-    device: Option<(HidDevice, String)>,
+    candidates: Vec<LiveCandidate>,
+    cursor: usize,
+    device: Option<(HidDevice, LiveCandidate)>,
+    invalid_streak: u32,
+    locked_path: Option<String>,
 }
 
 impl HidSource {
     fn new(shared: SharedLive) -> Self {
         Self {
             shared,
+            candidates: Vec::new(),
+            cursor: 0,
             device: None,
+            invalid_streak: 0,
+            locked_path: None,
         }
+    }
+
+    fn open_candidate(candidate: &LiveCandidate) -> Result<HidDevice, String> {
+        let api = device::api()?;
+        device::open_path(&api, &candidate.path).map_err(|error| {
+            format!(
+                "{error} (usage_page=0x{:04x} usage=0x{:04x})",
+                candidate.usage_page, candidate.usage
+            )
+        })
+    }
+
+    fn refresh_candidates_keeping_lock(&mut self) -> Result<bool, String> {
+        self.candidates = discover_candidates()?;
+        if let Some(locked) = &self.locked_path {
+            if let Some(index) = self.candidates.iter().position(|c| &c.path == locked) {
+                self.cursor = index;
+            } else {
+                self.locked_path = None;
+            }
+        }
+        if self.candidates.is_empty() {
+            self.cursor = 0;
+            return Ok(false);
+        }
+        if self.cursor >= self.candidates.len() {
+            self.cursor = 0;
+        }
+        Ok(true)
+    }
+
+    fn advance_candidate(&mut self) {
+        if self.candidates.is_empty() {
+            return;
+        }
+        self.cursor = (self.cursor + 1) % self.candidates.len();
+        self.invalid_streak = 0;
     }
 }
 
 impl ColorSource for HidSource {
     fn poll(&mut self) -> PollReply {
-        if self.device.is_none() {
-            match try_open() {
-                Ok(Some((device, path))) => {
-                    if let Ok(mut state) = self.shared.lock() {
-                        state.device_path = Some(path.clone());
-                        state.error = None;
-                    }
-                    self.device = Some((device, path));
-                }
-                Ok(None) => return PollReply::NoDevice,
+        let debug = std::env::var_os("AK820_LIVE_DEBUG").is_some();
+        if self.candidates.is_empty() {
+            match self.refresh_candidates_keeping_lock() {
+                Ok(true) => {}
+                Ok(false) => return PollReply::NoDevice,
                 Err(error) => return PollReply::Error(error),
             }
         }
-        let Some((hid, path)) = &self.device else {
+        if self.device.is_none() {
+            let mut last_error = None;
+            let mut opened = false;
+            for _ in 0..self.candidates.len() {
+                if self.cursor >= self.candidates.len() {
+                    self.cursor = 0;
+                }
+                let candidate = self.candidates[self.cursor].clone();
+                match Self::open_candidate(&candidate) {
+                    Ok(hid) => {
+                        if debug {
+                            eprintln!(
+                                "ak820-live: opened {} usage_page=0x{:04x} usage=0x{:04x}",
+                                candidate.path, candidate.usage_page, candidate.usage
+                            );
+                        }
+                        if let Ok(mut state) = self.shared.lock() {
+                            state.device_path = Some(candidate.path.clone());
+                            state.error = None;
+                        }
+                        self.device = Some((hid, candidate));
+                        self.invalid_streak = 0;
+                        opened = true;
+                        break;
+                    }
+                    Err(error) => {
+                        last_error = Some(error);
+                        self.cursor = (self.cursor + 1) % self.candidates.len();
+                    }
+                }
+            }
+            if !opened {
+                self.candidates.clear();
+                return match last_error {
+                    Some(error) => PollReply::Error(error),
+                    None => PollReply::NoDevice,
+                };
+            }
+        }
+        let Some((hid, candidate)) = self.device.as_ref() else {
             return PollReply::NoDevice;
         };
+        let path = candidate.path.clone();
         let mut buffer = [0u8; 65];
         match hid.get_feature_report(&mut buffer) {
             Ok(read) => {
                 let raw = buffer[..read.min(buffer.len())].to_vec();
                 let entries = decode_color_report(&raw);
+                if entries.is_some() {
+                    if self.locked_path.as_deref() != Some(path.as_str()) {
+                        self.locked_path = Some(path.clone());
+                        if debug && self.shared.lock().is_ok() {
+                            eprintln!(
+                                "ak820-live: live colour table on {} usage_page=0x{:04x} usage=0x{:04x}",
+                                path, candidate.usage_page, candidate.usage
+                            );
+                        }
+                    }
+                    self.invalid_streak = 0;
+                } else {
+                    self.invalid_streak += 1;
+                    if self.locked_path.is_none()
+                        && self.invalid_streak >= INVALID_REPORTS_BEFORE_ROTATE
+                    {
+                        self.device = None;
+                        self.advance_candidate();
+                    }
+                }
                 PollReply::Report { raw, entries }
             }
             Err(error) => {
                 let message = format!("{path}: {error}");
                 self.device = None;
+                if self.locked_path.is_some() {
+                    // A single failed read may be a transient unplug or USB
+                    // error; retry the same collection on the next poll.
+                    self.locked_path = None;
+                }
+                self.advance_candidate();
                 PollReply::Error(message)
             }
         }
@@ -439,18 +612,6 @@ impl ColorSource for HidSource {
     fn release(&mut self) {
         self.device = None;
     }
-}
-
-fn try_open() -> Result<Option<(HidDevice, String)>, String> {
-    let mut api = device::api()?;
-    let _ = api.refresh_devices();
-    let interfaces = device::find_interfaces(&api);
-    let Some(interface) = device::select_control(&interfaces) else {
-        return Ok(None);
-    };
-    let path = interface.path_display();
-    let control = device::open_interface(&api, interface)?;
-    Ok(Some((control, path)))
 }
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
@@ -559,6 +720,42 @@ mod tests {
         let keys = state.key_colors();
         assert_eq!(keys.len(), 81);
         assert!(keys.values().all(|rgb| *rgb == [0xa8, 0, 0]));
+    }
+
+    #[test]
+    fn live_probe_prefers_vendor_collections_and_dedupes_paths() {
+        let iface = |path: &str, page: u16, usage: u16, interface: i32| device::Interface {
+            path: std::ffi::CString::new(path).expect("path"),
+            vendor_id: 0x0c45,
+            product_id: 0x8009,
+            product: Some("AK820".to_owned()),
+            usage_page: page,
+            usage,
+            interface,
+        };
+        let interfaces = vec![
+            iface("/dev/hidraw4", 0x0001, 0x0006, 0),
+            iface("/dev/hidraw7", 0x0000, 0x0001, 1),
+            iface("/dev/hidraw7", 0xffff, 0x0001, 1),
+            iface("/dev/hidraw8", 0xff68, 0x0001, 2),
+            iface("/dev/hidraw9", 0xff13, 0x0001, 3),
+        ];
+        let observed: Vec<(String, u16)> = live_candidates(&interfaces)
+            .into_iter()
+            .map(|candidate| (candidate.path, candidate.usage_page))
+            .collect();
+        assert_eq!(
+            observed,
+            vec![
+                ("/dev/hidraw7".to_owned(), 0xffff),
+                ("/dev/hidraw8".to_owned(), 0xff68),
+                ("/dev/hidraw9".to_owned(), 0xff13),
+            ]
+        );
+        // Without vendor collections the boot interface is still a fallback.
+        let fallback = live_candidates(&interfaces[..2]);
+        assert_eq!(fallback.len(), 1);
+        assert_eq!(fallback[0].path, "/dev/hidraw7");
     }
 
     impl ColorSource for CountingSource {

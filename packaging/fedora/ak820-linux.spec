@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.3
+Version:        0.7.4
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,11 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.4-1
+- Fix live preview stuck on "Waiting for live GET_FEATURE": probe all unique
+  vendor HID collections (0xFFFF/0xFF68/0xFF13), rotate on invalid ACKs and
+  lock onto the collection returning the nine-block colour table; show request
+  and raw diagnostics, keep polling in a focused window.
 * Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.3-1
 - Fix live preview on Linux: decode 64-byte hidraw GET_FEATURE payloads, log
   raw frames/status, never mask live failures as "Calibrated palette"; connected

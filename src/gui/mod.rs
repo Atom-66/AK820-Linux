@@ -2058,12 +2058,13 @@ fn live_polling_enabled(
     tab: Tab,
     viewport: &egui::ViewportInfo,
 ) -> bool {
+    let focused = viewport.focused == Some(true);
     !hidden
         && !quitting
         && matches!(tab, Tab::Lighting | Tab::PerKey)
-        && viewport.visible().unwrap_or(true)
+        && (viewport.visible().unwrap_or(true) || focused)
         && viewport.minimized != Some(true)
-        && viewport.occluded != Some(true)
+        && (viewport.occluded != Some(true) || focused)
 }
 
 pub fn expand_path(input: &str) -> PathBuf {
@@ -2264,6 +2265,17 @@ mod tests {
         ));
         viewport.minimized = Some(false);
         viewport.occluded = Some(true);
+        assert!(!live_polling_enabled(
+            false,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+        // A focused window is on screen even if a compositor reports it as
+        // occluded; keep live colour polling running while the user is using it.
+        viewport.focused = Some(true);
+        assert!(live_polling_enabled(false, false, Tab::Lighting, &viewport));
+        viewport.focused = Some(false);
         assert!(!live_polling_enabled(
             false,
             false,

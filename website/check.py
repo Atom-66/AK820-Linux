@@ -25,9 +25,9 @@ def release_version() -> str:
     try:
         text = cargo.read_text(encoding="utf-8")
     except OSError:
-        return "0.7.3"
+        return "0.7.4"
     match = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
-    return match.group(1) if match else "0.7.3"
+    return match.group(1) if match else "0.7.4"
 
 
 RELEASE_VERSION = release_version()
