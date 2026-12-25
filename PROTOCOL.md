@@ -488,6 +488,24 @@ rolling, rotating, flowing, tilt ◀=`0x01` / ▶=`0x00`. Clicking an already
 active arrow re-sent the same value; non-directional modes do not expose the
 control.
 
+### 7.11 Live colour table (`GET_FEATURE`, captured 2026-12-25 02:08:54–02:09:04)
+
+In `ak820_device_to_host_frames.txt` the vendor application polls the control
+collection with `DeviceIoControl 0xB0192` (`GET_FEATURE`) using an all-zero
+65-byte buffer. The keyboard answers with 9 cyclic colour blocks (~6 complete
+tables per second): each 65-byte report is report ID `0x00` followed by 16
+records `[light_index, R, G, B]` in sequential index order, covering
+`0x00..0x8F` (base `0x00`, `0x10`, … `0x80`). ACK echoes such as `00 04 20 00
+01 …` / `00 04 02 00 01 …` are not colour blocks.
+
+82 of those indices are physical LED keys (the same `light_index` values used
+by the per-key table, plus `PrtSc = 0x6E`); `protocol::gui_key_light_index`
+maps them to GUI key ids and `protocol::decode_color_report` decodes a block
+(rejecting ACKs and non-sequential indices). `src/live_rgb.rs` polls the
+control interface in a background thread at ~18 ms per request while idle and
+pauses during command writes; when no device is present (or in `--dry-run`)
+the GUI uses the calibrated effect palettes from the supplied previews.
+
 ## 8. Pending HID frames (capture list)
 
 The GUI exposes complete local models plus "Wymaga potwierdzenia ramki HID"

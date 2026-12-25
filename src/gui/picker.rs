@@ -3,6 +3,9 @@
 
 use eframe::egui::Key;
 
+use super::i18n::tr;
+use crate::settings::KeyboardLanguage;
+
 #[cfg(test)]
 use crate::model::{MEDIA_KEYS, MOUSE_BUTTONS};
 
@@ -30,16 +33,16 @@ impl PickerCategory {
         PickerCategory::Off,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: KeyboardLanguage) -> &'static str {
         match self {
-            Self::Basic => "Podstawowe",
-            Self::Function => "Funkcyjne",
-            Self::Numpad => "Numpad",
-            Self::Multimedia => "Multimedia",
-            Self::Mouse => "Mysz",
-            Self::System => "Systemowe / Kombinacje",
-            Self::Macros => "Makra",
-            Self::Off => "Wyłącz klawisz",
+            Self::Basic => tr!(lang, "Basic"),
+            Self::Function => tr!(lang, "Function"),
+            Self::Numpad => tr!(lang, "Numpad"),
+            Self::Multimedia => tr!(lang, "Multimedia"),
+            Self::Mouse => tr!(lang, "Mouse"),
+            Self::System => tr!(lang, "System / Combos"),
+            Self::Macros => tr!(lang, "Macros"),
+            Self::Off => tr!(lang, "Disable key"),
         }
     }
 }
@@ -172,26 +175,26 @@ pub const NUMPAD_KEYS: &[(&str, &str)] = &[
 ];
 
 pub const MULTIMEDIA_KEYS: &[(&str, &str)] = &[
-    ("Głośniej", "VolumeUp"),
-    ("Ciszej", "VolumeDown"),
-    ("Wycisz (Mute)", "VolumeMute"),
+    ("Volume up", "VolumeUp"),
+    ("Volume down", "VolumeDown"),
+    ("Mute", "VolumeMute"),
     ("Play / Pause", "MediaPlayPause"),
-    ("Następny utwór", "MediaNext"),
-    ("Poprzedni utwór", "MediaPrev"),
+    ("Next track", "MediaNext"),
+    ("Previous track", "MediaPrev"),
     ("Stop", "MediaStop"),
-    ("Kalkulator", "Calculator"),
-    ("Przeglądarka", "BrowserHome"),
-    ("Poczta", "Mail"),
+    ("Calculator", "Calculator"),
+    ("Browser", "BrowserHome"),
+    ("Mail", "Mail"),
 ];
 
 pub const MOUSE_LABELS: &[(&str, &str)] = &[
-    ("LPM (lewy)", "Left"),
-    ("PPM (prawy)", "Right"),
-    ("ŚPM (środkowy)", "Middle"),
-    ("Wstecz", "Back"),
-    ("Dalej", "Forward"),
-    ("Scroll w górę", "WheelUp"),
-    ("Scroll w dół", "WheelDown"),
+    ("Left button", "Left"),
+    ("Right button", "Right"),
+    ("Middle button", "Middle"),
+    ("Back", "Back"),
+    ("Forward", "Forward"),
+    ("Scroll up", "WheelUp"),
+    ("Scroll down", "WheelDown"),
 ];
 
 pub fn is_modifier_key(key: Key) -> bool {
@@ -338,7 +341,7 @@ pub fn egui_key_name(key: Key) -> Option<&'static str> {
     Some(name)
 }
 
-/// Polish label for an action key value (media / mouse labels when known).
+/// English label for an action key value (media / mouse labels when known).
 #[cfg(test)]
 pub fn action_label(value: &str) -> String {
     for (label, key) in MULTIMEDIA_KEYS {
@@ -423,8 +426,8 @@ mod tests {
 
     #[test]
     fn action_labels_resolve_media_and_mouse() {
-        assert_eq!(action_label("VolumeUp"), "Głośniej");
-        assert_eq!(action_label("Left"), "LPM (lewy)");
+        assert_eq!(action_label("VolumeUp"), "Volume up");
+        assert_eq!(action_label("Left"), "Left button");
         assert_eq!(action_label("F6"), "F6");
     }
 }

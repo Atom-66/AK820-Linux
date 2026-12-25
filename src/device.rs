@@ -138,16 +138,16 @@ pub fn send_sequence(device: &HidDevice, frames: &[Frame]) -> Result<(), String>
 pub fn write_screen_report(path: &str, report: &[u8]) -> Result<(), String> {
     if report.len() != SCREEN_REPORT_LEN {
         return Err(format!(
-            "raport ekranu musi mieć {SCREEN_REPORT_LEN} B (otrzymano {})",
+            "screen report must be {SCREEN_REPORT_LEN} B (got {})",
             report.len()
         ));
     }
     let mut file = OpenOptions::new()
         .write(true)
         .open(path)
-        .map_err(|e| format!("nie można otworzyć kolekcji ekranu {path}: {e}"))?;
+        .map_err(|e| format!("cannot open screen collection {path}: {e}"))?;
     file.write_all(report)
-        .map_err(|e| format!("zapis raportu ekranu do {path} nie powiódł się: {e}"))
+        .map_err(|e| format!("failed to write screen report to {path}: {e}"))
 }
 
 /// Performs the confirmed TFT upload transaction: `04 18 -> 04 72` on the

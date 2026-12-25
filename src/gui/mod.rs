@@ -3,6 +3,7 @@
 //! key/macro editor, tray, autostart and verified updates.
 
 mod color_picker;
+mod i18n;
 mod keyboard;
 mod keys_tab;
 mod perkey;
@@ -15,22 +16,25 @@ mod tray;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use crate::autostart;
 use crate::config::Config;
 use crate::device;
+use crate::live_rgb::{self, LiveRgbState, SharedLive};
 use crate::model::{
     self, profile_json_path, profiles_dir, sanitize_profile_name, KeyAction, Layer, ProfileData,
 };
 use crate::protocol::{self, DateTime, Frame};
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, KeyboardLanguage};
 use crate::tft;
 use crate::update::{self, InstallOutcome, UpdateCheck};
 use eframe::egui::{self, RichText, Stroke};
 
 use color_picker::{rgb_hex, rgb_to_hsv};
+use i18n::{tr, trf};
 use picker::{PickerCategory, PickerMods};
 use theme::*;
 use tray::{TrayEvent, TrayHandle};
@@ -80,16 +84,16 @@ impl Tab {
         Tab::About,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: KeyboardLanguage) -> &'static str {
         match self {
-            Tab::Overview => "Przegląd",
-            Tab::Lighting => "Podświetlenie",
-            Tab::PerKey => "Per-Key RGB",
-            Tab::Keys => "Klawisze & Makra",
-            Tab::Tft => "Ekranik TFT",
-            Tab::Settings => "Ustawienia",
-            Tab::Diagnostics => "Diagnostyka",
-            Tab::About => "O aplikacji",
+            Tab::Overview => tr!(lang, "Overview"),
+            Tab::Lighting => tr!(lang, "Lighting"),
+            Tab::PerKey => tr!(lang, "Per-Key RGB"),
+            Tab::Keys => tr!(lang, "Keys & Macros"),
+            Tab::Tft => tr!(lang, "TFT Screen"),
+            Tab::Settings => tr!(lang, "Settings"),
+            Tab::Diagnostics => tr!(lang, "Diagnostics"),
+            Tab::About => tr!(lang, "About"),
         }
     }
 
@@ -136,7 +140,7 @@ pub fn systemctl(args: &[&str]) -> String {
                 text
             }
         }
-        Err(error) => format!("niedostępny ({error})"),
+        Err(error) => format!("unavailable ({error})"),
     }
 }
 
@@ -183,6 +187,7 @@ pub struct TftState {
     pub all_delay_ms: u32,
     pub drag_frame: Option<usize>,
     pub timeline_rects: Vec<egui::Rect>,
+    pub text_tool_open: bool,
 }
 
 impl Default for TftState {
@@ -223,6 +228,7 @@ impl Default for TftState {
             all_delay_ms: 100,
             drag_frame: None,
             timeline_rects: Vec::new(),
+            text_tool_open: false,
         }
     }
 }
@@ -372,7 +378,7 @@ impl TftState {
         self.source = None;
         self.source_frames = 0;
         if path.trim().is_empty() {
-            self.error = Some("Nie wybrano pliku.".to_owned());
+            self.error = Some("No file selected.".to_owned());
             return;
         }
         match tft::load_animation(Path::new(path.trim())) {
@@ -510,6 +516,10 @@ pub struct GuiApp {
     pub new_profile_name: String,
     pub rename_profile_name: String,
     pub io_path: String,
+    // Live Device -> Host RGB synchronization
+    pub live_rgb: SharedLive,
+    pub live_pause: Arc<AtomicBool>,
+    pub live_stop: Arc<AtomicBool>,
 }
 
 impl GuiApp {
@@ -577,6 +587,13 @@ impl GuiApp {
             .unwrap_or([255, 122, 0]);
         let hsv = rgb_to_hsv(rgb);
         let hex = rgb_hex(rgb);
+        let ui_lang = settings.language;
+        let live_rgb: SharedLive = live_rgb::shared();
+        let live_pause = Arc::new(AtomicBool::new(false));
+        let live_stop = Arc::new(AtomicBool::new(false));
+        if !dry_run {
+            live_rgb::spawn(live_rgb.clone(), live_pause.clone(), live_stop.clone());
+        }
         let mut app = Self {
             icon_texture,
             config_path,
@@ -587,7 +604,7 @@ impl GuiApp {
             settings,
             profiles,
             tab: Tab::Overview,
-            status: "Gotowe.".to_owned(),
+            status: tr!(ui_lang, "Ready.").to_owned(),
             status_error: false,
             dry_run,
             last_dump: None,
@@ -621,7 +638,7 @@ impl GuiApp {
             recording_key: false,
             recording_super: false,
             selected_macro: None,
-            new_macro_name: "Nowe makro".to_owned(),
+            new_macro_name: tr!(ui_lang, "New macro").to_owned(),
             macro_event_kind: model::EventKind::KeyDown,
             macro_event_key: String::new(),
             macro_event_delay: 20,
@@ -645,13 +662,23 @@ impl GuiApp {
             new_profile_name: String::new(),
             rename_profile_name: String::new(),
             io_path: String::new(),
+            live_rgb,
+            live_pause,
+            live_stop,
         };
         if app.dry_run {
-            app.status =
-                "Dry-run włączony: ramki tylko podglądane, nic nie jest wysyłane.".to_owned();
+            app.status = tr!(
+                app.settings.language,
+                "Dry-run enabled: frames are previewed only, nothing is sent."
+            )
+            .to_owned();
         }
         if let Some(error) = init_error {
-            app.set_error(format!("Błąd konfiguracji: {error}"));
+            app.set_error(trf!(
+                app.settings.language,
+                "Configuration error: {}",
+                error
+            ));
         }
         app.refresh_devices();
         app.refresh_units();
@@ -663,10 +690,33 @@ impl GuiApp {
         if app.settings.sync_clock_on_start {
             app.sync_time_now();
             if !app.status_error {
-                app.status = format!("Start: {}", app.status);
+                app.status = trf!(app.settings.language, "Started: {}", app.status);
             }
         }
         app
+    }
+
+    pub fn lang(&self) -> KeyboardLanguage {
+        self.settings.language
+    }
+
+    /// Live colours when the poller has a fresh full table; empty otherwise.
+    pub fn live_colors(&self) -> Option<std::collections::BTreeMap<String, [u8; 3]>> {
+        if self.dry_run {
+            return None;
+        }
+        let state = self.live_rgb.lock().ok()?;
+        if !state.fresh(Duration::from_millis(1200)) {
+            return None;
+        }
+        Some(state.key_colors())
+    }
+
+    pub fn live_status(&self) -> LiveRgbState {
+        self.live_rgb
+            .lock()
+            .map(|state| state.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_status(&mut self, text: impl Into<String>) {
@@ -713,7 +763,7 @@ impl GuiApp {
     /// Human connection mode based on the detected PID (wired vs 2.4 GHz dongle).
     pub fn connection_mode(&self) -> &'static str {
         if self.interfaces.is_empty() {
-            "Brak urządzenia"
+            "No device"
         } else if self
             .interfaces
             .iter()
@@ -758,11 +808,14 @@ impl GuiApp {
         self.tray
             .shared
             .set_profiles(self.profiles.clone(), &self.settings.active_profile);
+        self.tray.shared.set_language(self.settings.language);
+        self.tray.refresh();
     }
 
     pub fn save_profile(&mut self, note: &str) -> bool {
+        let lang = self.settings.language;
         if let Err(error) = self.profile.validate() {
-            self.set_error(format!("Nieprawidłowy profil: {error}"));
+            self.set_error(trf!(lang, "Invalid profile: {}", error));
             return false;
         }
         let name = sanitize_profile_name(&self.settings.active_profile)
@@ -785,25 +838,26 @@ impl GuiApp {
             self.profiles.sort();
         }
         self.save_settings();
-        self.set_status(format!(
-            "{note} — profil '{name}' i {}",
+        self.set_status(trf!(
+            lang,
+            "{} — profile '{}' and {}",
+            note,
+            name,
             self.config_path.display()
         ));
         true
     }
 
     pub fn save_config_only(&mut self) {
+        let lang = self.settings.language;
         if let Err(error) = self.profile.validate() {
-            self.set_error(format!("Nieprawidłowy profil: {error}"));
+            self.set_error(trf!(lang, "Invalid profile: {}", error));
             return;
         }
         match self.profile.config.save(&self.config_path) {
             Ok(()) => {
                 self.saved_profile.config = self.profile.config.clone();
-                self.set_status(format!(
-                    "Zapisano konfigurację: {}",
-                    self.config_path.display()
-                ));
+                self.set_status(trf!(lang, "Saved config: {}", self.config_path.display()));
             }
             Err(error) => self.set_error(error),
         }
@@ -813,7 +867,10 @@ impl GuiApp {
         if name == self.settings.active_profile {
             return;
         }
-        if self.profile != self.saved_profile && !self.save_profile("Zapisano bieżący profil") {
+        let lang = self.settings.language;
+        if self.profile != self.saved_profile
+            && !self.save_profile(tr!(lang, "Saved current profile"))
+        {
             return;
         }
         let name = match sanitize_profile_name(name) {
@@ -859,10 +916,11 @@ impl GuiApp {
         self.tft.reset_caches();
         self.lighting_last_rgb = [0, 0, 0];
         self.sync_lighting_color_state();
-        self.set_status(format!("Przełączono profil: {name}"));
+        self.set_status(trf!(lang, "Switched to profile: {}", name));
     }
 
     pub fn rename_profile(&mut self, new_name: &str) {
+        let lang = self.settings.language;
         let old = self.settings.active_profile.clone();
         let name = match sanitize_profile_name(new_name) {
             Ok(name) => name,
@@ -872,7 +930,7 @@ impl GuiApp {
             }
         };
         if name == old {
-            self.set_status(format!("Profil ma już nazwę '{name}'."));
+            self.set_status(trf!(lang, "Profile already named '{}'.", name));
             return;
         }
         if self.profiles.iter().any(|p| p == &name)
@@ -880,12 +938,12 @@ impl GuiApp {
                 .map(|p| p.exists())
                 .unwrap_or(false)
         {
-            self.set_error(format!("Profil '{name}' już istnieje."));
+            self.set_error(trf!(lang, "Profile '{}' already exists.", name));
             return;
         }
         let old_path = profile_json_path(&self.profiles_dir, &old).ok();
         self.settings.active_profile = name.clone();
-        if !self.save_profile("Zmieniono nazwę profilu") {
+        if !self.save_profile(tr!(lang, "Renamed profile")) {
             self.settings.active_profile = old;
             return;
         }
@@ -901,10 +959,11 @@ impl GuiApp {
         self.profiles.sort();
         self.save_settings();
         self.rename_profile_name.clear();
-        self.set_status(format!("Zmieniono nazwę profilu: {old} -> {name}"));
+        self.set_status(trf!(lang, "Renamed profile: {} -> {}", old, name));
     }
 
     pub fn apply_autostart(&mut self) {
+        let lang = self.settings.language;
         let result = if self.settings.autostart_enabled {
             let exe = std::env::current_exe()
                 .map(|path| path.to_string_lossy().into_owned())
@@ -920,12 +979,14 @@ impl GuiApp {
         match result {
             Ok(()) => {
                 let state = if self.settings.autostart_enabled {
-                    "włączony"
+                    tr!(lang, "enabled")
                 } else {
-                    "wyłączony"
+                    tr!(lang, "disabled")
                 };
-                self.set_status(format!(
-                    "Autostart {state} ({})",
+                self.set_status(trf!(
+                    lang,
+                    "Autostart {} ({})",
+                    state,
                     autostart::desktop_file_path(&autostart::config_home()).display()
                 ));
             }
@@ -934,6 +995,7 @@ impl GuiApp {
     }
 
     pub fn add_profile(&mut self) {
+        let lang = self.settings.language;
         let name = match sanitize_profile_name(&self.new_profile_name) {
             Ok(name) => name,
             Err(error) => {
@@ -949,10 +1011,13 @@ impl GuiApp {
             }
         };
         if path.exists() || self.profiles.contains(&name) {
-            self.set_error(format!("Profil '{name}' już istnieje."));
+            self.set_error(trf!(lang, "Profile '{}' already exists.", name));
             return;
         }
-        if self.profile != self.saved_profile && !self.save_profile("Zapisano bieżący profil") {
+        let lang = self.settings.language;
+        if self.profile != self.saved_profile
+            && !self.save_profile(tr!(lang, "Saved current profile"))
+        {
             return;
         }
         let cloned = self.profile.clone();
@@ -967,30 +1032,32 @@ impl GuiApp {
         self.saved_profile = self.profile.clone();
         self.save_settings();
         self.new_profile_name.clear();
-        self.set_status(format!("Dodano profil '{name}' (kopia bieżącego)"));
+        self.set_status(trf!(lang, "Added profile '{}' (copy of current)", name));
     }
 
     pub fn export_profile_json(&mut self, path: &str) {
+        let lang = self.settings.language;
         let path = expand_path(path);
         let result = self.profile.validate().and_then(|()| {
             let text = self.profile.to_json()?;
             std::fs::write(&path, text)
-                .map_err(|err| format!("Nie można zapisać {}: {err}", path.display()))
+                .map_err(|err| trf!(lang, "Cannot write {}: {}", path.display(), err))
         });
         match result {
-            Ok(()) => self.set_status(format!("Wyeksportowano JSON: {}", path.display())),
+            Ok(()) => self.set_status(trf!(lang, "Exported JSON: {}", path.display())),
             Err(error) => self.set_error(error),
         }
     }
 
     pub fn export_profile_toml(&mut self, path: &str) {
+        let lang = self.settings.language;
         let path = expand_path(path);
         let result = self.profile.config.to_toml().and_then(|text| {
             std::fs::write(&path, text)
-                .map_err(|err| format!("Nie można zapisać {}: {err}", path.display()))
+                .map_err(|err| trf!(lang, "Cannot write {}: {}", path.display(), err))
         });
         match result {
-            Ok(()) => self.set_status(format!("Wyeksportowano TOML: {}", path.display())),
+            Ok(()) => self.set_status(trf!(lang, "Exported TOML: {}", path.display())),
             Err(error) => self.set_error(error),
         }
     }
@@ -1003,7 +1070,7 @@ impl GuiApp {
                 self.settings.tft_clock_style = self.profile.tft_clock_style.clone();
                 self.selected_key = None;
                 self.selected_macro = None;
-                if self.save_profile("Zaimportowano profil JSON") {
+                if self.save_profile(tr!(self.settings.language, "Imported JSON profile")) {
                     let image = self.profile.config.tft.last_image.clone();
                     self.tft.path_input = image;
                     self.lighting_last_rgb = [0, 0, 0];
@@ -1015,14 +1082,15 @@ impl GuiApp {
     }
 
     pub fn import_profile_toml(&mut self, path: &str) {
+        let lang = self.settings.language;
         let path = expand_path(path);
         match std::fs::read_to_string(&path)
-            .map_err(|err| format!("Nie można odczytać {}: {err}", path.display()))
+            .map_err(|err| trf!(lang, "Cannot read {}: {}", path.display(), err))
             .and_then(|text| Config::parse(&text))
         {
             Ok(config) => {
                 self.profile.config = config;
-                self.save_profile("Zaimportowano konfigurację TOML");
+                self.save_profile(tr!(lang, "Imported TOML configuration"));
                 self.lighting_last_rgb = [0, 0, 0];
                 self.sync_lighting_color_state();
             }
@@ -1031,26 +1099,39 @@ impl GuiApp {
     }
 
     pub fn transmit(&mut self, frames: &[Frame]) -> Result<(), String> {
-        let api = device::api()?;
-        self.interfaces = device::find_interfaces(&api);
-        let hid = match &self.selected_device_path {
-            Some(path) => device::open_path(&api, path)?,
-            None => {
-                let interface = device::select_control(&self.interfaces).ok_or_else(|| {
-                    "nie wykryto interfejsu Ajazz AK820 Pro (sprawdź kabel i regułę udev)"
+        let lang = self.settings.language;
+        self.live_pause.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(live_rgb::POLL_INTERVAL_MS + 5));
+        let result = (|| {
+            let api = device::api()?;
+            self.interfaces = device::find_interfaces(&api);
+            let hid = match &self.selected_device_path {
+                Some(path) => device::open_path(&api, path)?,
+                None => {
+                    let interface = device::select_control(&self.interfaces).ok_or_else(|| {
+                        tr!(
+                            lang,
+                            "No Ajazz AK820 Pro interface found (check cable and udev rule)"
+                        )
                         .to_owned()
-                })?;
-                device::open_interface(&api, interface)?
-            }
-        };
-        device::send_sequence(&hid, frames)
+                    })?;
+                    device::open_interface(&api, interface)?
+                }
+            };
+            device::send_sequence(&hid, frames)
+        })();
+        self.live_pause.store(false, Ordering::SeqCst);
+        result
     }
 
     pub fn send_frames(&mut self, frames: &[Frame], what: &str) {
+        let lang = self.settings.language;
         if self.dry_run {
             self.last_dump = Some(crate::apply::frame_dump(frames));
-            self.set_status(format!(
-                "Dry-run: {what} — {} ramek, nic nie wysłano do urządzenia.",
+            self.set_status(trf!(
+                lang,
+                "Dry-run: {} — {} frames, nothing sent to the device.",
+                what,
                 frames.len()
             ));
             return;
@@ -1058,38 +1139,41 @@ impl GuiApp {
         match self.transmit(frames) {
             Ok(()) => {
                 self.last_dump = None;
-                self.set_status(format!("{what}: wysłano {} ramek.", frames.len()));
+                self.set_status(trf!(lang, "{}: sent {} frames.", what, frames.len()));
             }
-            Err(error) => self.set_error(format!("{what}: błąd — {error}")),
+            Err(error) => self.set_error(trf!(lang, "{}: error — {}", what, error)),
         }
     }
 
     pub fn sync_time_now(&mut self) {
         let slot = self.profile.config.tft.slot;
         let frames = protocol::time_sequence(slot, DateTime::now_local());
-        self.send_frames(&frames, &format!("Synchronizacja czasu (slot {slot})"));
+        let lang = self.settings.language;
+        self.send_frames(&frames, &trf!(lang, "Time sync (slot {})", slot));
     }
 
     pub fn apply_profile(&mut self) {
-        if !self.save_profile("Zapisano profil") {
+        let lang = self.settings.language;
+        if !self.save_profile(tr!(lang, "Saved profile")) {
             return;
         }
         match crate::apply::config_frames(&self.profile.config) {
-            Ok(frames) => self.send_frames(&frames, "Zastosowanie profilu"),
-            Err(error) => self.set_error(format!("Nieprawidłowy profil: {error}")),
+            Ok(frames) => self.send_frames(&frames, tr!(lang, "Profile applied")),
+            Err(error) => self.set_error(trf!(lang, "Invalid profile: {}", error)),
         }
     }
 
     pub fn apply_lighting(&mut self) {
+        let lang = self.settings.language;
         let Some(rgb) = self.profile.config.rgb().ok() else {
-            self.set_error("Nieprawidłowy kolor RGB (oczekiwano #RRGGBB).");
+            self.set_error(tr!(lang, "Invalid colour (expected #RRGGBB)."));
             return;
         };
         if let Err(error) = self.profile.config.validate() {
-            self.set_error(format!("Nieprawidłowy profil: {error}"));
+            self.set_error(trf!(lang, "Invalid profile: {}", error));
             return;
         }
-        if !self.save_profile("Zapisano profil") {
+        if !self.save_profile(tr!(lang, "Saved profile")) {
             return;
         }
         let frames = protocol::lighting_sequence(
@@ -1100,10 +1184,11 @@ impl GuiApp {
             self.profile.config.speed,
             self.profile.config.direction,
         );
-        self.send_frames(&frames, "Podświetlenie");
+        self.send_frames(&frames, tr!(lang, "Lighting"));
     }
 
     pub fn upload_tft_to_keyboard(&mut self) {
+        let lang = self.settings.language;
         let blob = match self.tft.doc.build_upload_blob() {
             Ok(blob) => blob,
             Err(error) => {
@@ -1135,8 +1220,10 @@ impl GuiApp {
                 protocol::hex_string(&chunks[0][..32])
             ));
             self.last_dump = Some(dump);
-            self.set_status(format!(
-                "Dry-run: TFT slot {slot} — {} chunków ({} B), nic nie wysłano.",
+            self.set_status(trf!(
+                lang,
+                "Dry-run: TFT slot {} — {} chunks ({} B), nothing sent.",
+                slot,
                 chunks.len(),
                 blob.len()
             ));
@@ -1156,10 +1243,11 @@ impl GuiApp {
             Some(path) => device::open_path(&api, path),
             None => match device::select_control(&interfaces) {
                 Some(interface) => device::open_interface(&api, interface),
-                None => Err(
-                    "nie wykryto interfejsu Ajazz AK820 Pro (sprawdź kabel i regułę udev)"
-                        .to_owned(),
-                ),
+                None => Err(tr!(
+                    lang,
+                    "No Ajazz AK820 Pro interface found (check cable and udev rule)"
+                )
+                .to_owned()),
             },
         };
         let hid = match hid {
@@ -1170,28 +1258,39 @@ impl GuiApp {
             }
         };
         let Some(screen) = device::select_screen(&interfaces) else {
-            self.set_error("TFT: nie znaleziono kolekcji ekranu (0xFF68/0xFF67).");
+            self.set_error(tr!(
+                lang,
+                "TFT: cannot open screen collection (0xFF68/0xFF67)."
+            ));
             return;
         };
         let screen_path = screen.path_display();
-        match device::send_screen_upload(&hid, &screen_path, slot, &blob) {
-            Ok(written) => self.set_status(format!(
-                "TFT: wysłano slot {slot}, {written} chunków ({} B).",
+        self.live_pause.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(live_rgb::POLL_INTERVAL_MS + 5));
+        let result = device::send_screen_upload(&hid, &screen_path, slot, &blob);
+        self.live_pause.store(false, Ordering::SeqCst);
+        match result {
+            Ok(written) => self.set_status(trf!(
+                lang,
+                "TFT: sent slot {}, {} chunks ({} B).",
+                slot,
+                written,
                 blob.len()
             )),
-            Err(error) => self.set_error(format!("TFT: błąd — {error}")),
+            Err(error) => self.set_error(trf!(lang, "TFT: error — {}", error)),
         }
     }
 
     pub fn save_tft_gif(&mut self) {
+        let lang = self.settings.language;
         let dir = self.config_dir.join("tft");
         let path = dir.join("saved.gif");
         match self.tft.doc.export_gif(&path) {
             Ok(()) => {
                 self.tft.saved_gif_path = path.display().to_string();
-                self.set_status(format!("Zapisano GIF: {}", path.display()));
+                self.set_status(trf!(lang, "Saved GIF: {}", path.display()));
             }
-            Err(error) => self.set_error(format!("Zapis GIF: {error}")),
+            Err(error) => self.set_error(trf!(lang, "Save GIF: {}", error)),
         }
     }
 
@@ -1201,10 +1300,11 @@ impl GuiApp {
         } else {
             self.tft.export_path.trim()
         };
+        let lang = self.settings.language;
         let path = expand_path(input);
         match self.tft.doc.export_gif(&path) {
-            Ok(()) => self.set_status(format!("Wyeksportowano GIF: {}", path.display())),
-            Err(error) => self.set_error(format!("Eksport GIF: {error}")),
+            Ok(()) => self.set_status(trf!(lang, "Exported GIF: {}", path.display())),
+            Err(error) => self.set_error(trf!(lang, "Export GIF: {}", error)),
         }
     }
 
@@ -1266,12 +1366,12 @@ impl GuiApp {
             .layer_mut(self.layer)
             .insert(key.to_owned(), action.clone());
         self.load_action_editor(&action);
-        self.save_profile("Zapisano mapowanie");
+        self.save_profile(tr!(self.settings.language, "Mapping saved"));
     }
 
     pub fn restore_key_default(&mut self, key: &str) {
         self.profile.keymap.layer_mut(self.layer).remove(key);
-        self.save_profile("Przywrócono domyślny klawisz");
+        self.save_profile(tr!(self.settings.language, "Restored default key"));
         if self.selected_key.as_deref() == Some(key) {
             self.km_kind = KmKind::Key;
             self.km_key.clear();
@@ -1281,7 +1381,7 @@ impl GuiApp {
 
     pub fn restore_layer_defaults(&mut self) {
         self.profile.keymap.layer_mut(self.layer).clear();
-        self.save_profile("Przywrócono domyślną klawiaturę");
+        self.save_profile(tr!(self.settings.language, "Restored default keyboard"));
     }
 
     pub fn select_key(&mut self, key: &str) {
@@ -1304,34 +1404,43 @@ impl GuiApp {
 
     pub fn set_device_selected(&mut self, path: String) {
         self.selected_device_path = Some(path.clone());
-        self.set_status(format!("Wybrano urządzenie HID: {path}"));
+        self.set_status(trf!(
+            self.settings.language,
+            "Selected HID device: {}",
+            path
+        ));
     }
 
     pub fn test_connection(&mut self) {
+        let lang = self.settings.language;
         match device::api() {
             Ok(api) => {
                 let interfaces = device::find_interfaces(&api);
                 self.interfaces = interfaces.clone();
                 if interfaces.is_empty() {
-                    self.set_error(
-                        "Test połączenia: nie wykryto Ajazz AK820 Pro (0C45:8009/800A/FDFD).",
-                    );
+                    self.set_error(tr!(
+                        lang,
+                        "Connection test: no Ajazz AK820 Pro detected (0C45:8009/800A/FDFD)."
+                    ));
                     return;
                 }
                 match device::select_control(&interfaces) {
                     Some(interface) => match device::open_interface(&api, interface) {
-                        Ok(_) => self.set_status(format!(
-                            "Test połączenia OK — {} interfejsów, kontrolny {} ({}).",
+                        Ok(_) => self.set_status(trf!(
+                            lang,
+                            "Connection test OK — {} interfaces, control {} ({}).",
                             interfaces.len(),
                             interface.path_display(),
                             self.connection_mode()
                         )),
-                        Err(error) => self.set_error(format!("Test połączenia: {error}")),
+                        Err(error) => self.set_error(trf!(lang, "Connection test: {}", error)),
                     },
-                    None => self.set_error("Test połączenia: brak kolekcji kontrolnej HID."),
+                    None => {
+                        self.set_error(tr!(lang, "Connection test: no control HID collection."))
+                    }
                 }
             }
-            Err(error) => self.set_error(format!("Test połączenia: {error}")),
+            Err(error) => self.set_error(trf!(lang, "Connection test: {}", error)),
         }
     }
 
@@ -1339,29 +1448,29 @@ impl GuiApp {
         let now = DateTime::now_local();
         let mut out = String::new();
         out.push_str(&format!(
-            "AK820-Linux {} — raport diagnostyczny\n",
+            "AK820-Linux {} — diagnostic report\n",
             APP_VERSION
         ));
         out.push_str(&format!(
-            "Czas: {:04}-{:02}-{:02} {:02}:{:02}:{:02}\n",
+            "Time: {:04}-{:02}-{:02} {:02}:{:02}:{:02}\n",
             now.year, now.month, now.day, now.hour, now.minute, now.second
         ));
         out.push_str(&format!(
-            "Połączenie: {} ({})\n",
+            "Connection: {} ({})\n",
             if self.is_connected() {
-                "połączono"
+                "connected"
             } else {
-                "brak urządzenia"
+                "no device"
             },
             self.connection_mode()
         ));
         out.push_str(&format!(
             "Dry-run: {}\n",
-            if self.dry_run { "tak" } else { "nie" }
+            if self.dry_run { "yes" } else { "no" }
         ));
-        out.push_str(&format!("Profil: {}\n", self.settings.active_profile));
+        out.push_str(&format!("Profile: {}\n", self.settings.active_profile));
         out.push_str(&format!(
-            "Config: {} ({} bajtów)\n",
+            "Config: {} ({} bytes)\n",
             self.config_path.display(),
             std::fs::metadata(&self.config_path)
                 .map(|m| m.len())
@@ -1375,7 +1484,7 @@ impl GuiApp {
             "ak820-sync.service: active={} enabled={}\n",
             self.service.active, self.service.enabled
         ));
-        out.push_str(&format!("Interfejsy HID: {}\n", self.interfaces.len()));
+        out.push_str(&format!("HID interfaces: {}\n", self.interfaces.len()));
         for iface in &self.interfaces {
             out.push_str(&format!(
                 "  {} vid={:04x} pid={:04x} iface={} usage_page=0x{:04x} usage=0x{:04x} product={}\n",
@@ -1389,11 +1498,11 @@ impl GuiApp {
             ));
         }
         out.push_str(&format!(
-            "Wybrany HID: {}\n",
+            "Selected HID: {}\n",
             self.selected_device_path.as_deref().unwrap_or("auto")
         ));
         if let Some(dump) = &self.last_dump {
-            out.push_str("\nOstatnie ramki (dry-run):\n");
+            out.push_str("\nLast frames (dry-run):\n");
             out.push_str(dump);
         }
         out
@@ -1425,7 +1534,9 @@ impl GuiApp {
                 self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            Err(error) => self.set_error(format!("Nie można uruchomić ponownie: {error}")),
+            Err(error) => {
+                self.set_error(trf!(self.settings.language, "Cannot run again: {}", error))
+            }
         }
     }
 
@@ -1435,7 +1546,7 @@ impl GuiApp {
         }
         self.update.checking = true;
         self.update.error = None;
-        self.update.status = "Sprawdzanie aktualizacji…".to_owned();
+        self.update.status = tr!(self.settings.language, "Checking for updates…").to_owned();
         self.update.last_attempt = Some(Instant::now());
         let tx = self.update.tx.clone();
         let worker_ctx = ctx.clone();
@@ -1462,7 +1573,7 @@ impl GuiApp {
         self.update.installing = true;
         self.update.error = None;
         self.update.outcome = None;
-        self.update.status = "Pobieranie aktualizacji…".to_owned();
+        self.update.status = tr!(self.settings.language, "Downloading update…").to_owned();
         let tx = self.update.tx.clone();
         let worker_ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -1499,16 +1610,18 @@ impl GuiApp {
                     let check = *check;
                     self.update.checking = false;
                     self.update.error = None;
+                    let lang = self.settings.language;
                     self.update.status = if check.newer {
-                        format!("Dostępna nowa wersja: {}", check.latest)
+                        trf!(lang, "Update available: {}", check.latest)
                     } else {
-                        "Sprawdzono aktualizacje.".to_owned()
+                        tr!(lang, "Updates checked.").to_owned()
                     };
                     self.update.check = Some(check);
                 }
                 UpdateMsg::CheckDone(Err(error)) => {
                     self.update.checking = false;
-                    self.update.status = "Nie udało się sprawdzić aktualizacji.".to_owned();
+                    self.update.status =
+                        tr!(self.settings.language, "Could not check for updates.").to_owned();
                     self.update.error = Some(error);
                 }
                 UpdateMsg::Progress(message) => {
@@ -1516,12 +1629,13 @@ impl GuiApp {
                 }
                 UpdateMsg::Installed(Ok(outcome)) => {
                     self.update.installing = false;
-                    self.update.status = "Aktualizacja zakończona.".to_owned();
+                    self.update.status = tr!(self.settings.language, "Update complete.").to_owned();
                     self.update.outcome = Some(outcome);
                 }
                 UpdateMsg::Installed(Err(error)) => {
                     self.update.installing = false;
-                    self.update.status = "Instalacja nie powiodła się.".to_owned();
+                    self.update.status =
+                        tr!(self.settings.language, "Update installation failed.").to_owned();
                     self.update.error = Some(error);
                 }
             }
@@ -1606,7 +1720,8 @@ impl GuiApp {
                 };
                 if let Some(selected) = self.selected_key.clone() {
                     self.assign_action(&selected, action);
-                    self.set_status(format!("Nagrano klawisz: {summary} -> {selected}"));
+                    let lang = self.settings.language;
+                    self.set_status(trf!(lang, "Recorded key: {} -> {}", summary, selected));
                 }
                 self.recording_key = false;
                 self.recording_super = false;
@@ -1617,6 +1732,7 @@ impl GuiApp {
     }
 
     fn topbar(&mut self, root_ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         let mut choose_profile: Option<String> = None;
         let mut apply_clicked = false;
         let profiles = self.profiles.clone();
@@ -1646,24 +1762,24 @@ impl GuiApp {
                     ui.painter().circle_filled(rect.center(), 4.0, dot_color);
                     ui.label(
                         RichText::new(if connected {
-                            format!("Połączono · {mode}")
+                            trf!(self.settings.language, "Connected · {}", mode)
                         } else {
-                            "Nie wykryto · 0C45:8009".to_owned()
+                            tr!(self.settings.language, "Not detected").to_owned()
                         })
                         .size(12.0)
                         .color(if connected { OK } else { MUTED }),
                     );
                     if self.dry_run {
-                        badge(ui, "Dry-run", WARN);
+                        badge(ui, tr!(lang, "Dry-run"), WARN);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if primary_button(ui, "Zastosuj na klawiaturze").clicked() {
+                        if primary_button(ui, tr!(lang, "Apply to keyboard")).clicked() {
                             apply_clicked = true;
                         }
                         if dirty {
-                            badge(ui, "Niezapisane zmiany", ACCENT);
+                            badge(ui, tr!(lang, "Unsaved changes"), ACCENT);
                         } else {
-                            badge(ui, "Zapisano", OK);
+                            badge(ui, tr!(lang, "Saved"), OK);
                         }
                         ui.separator();
                         if profiles.len() <= 4 {
@@ -1685,7 +1801,7 @@ impl GuiApp {
                                     }
                                 });
                         }
-                        ui.label(RichText::new("Profil").size(11.0).color(MUTED));
+                        ui.label(RichText::new(tr!(lang, "Profile")).size(11.0).color(MUTED));
                     });
                 });
             });
@@ -1698,6 +1814,7 @@ impl GuiApp {
     }
 
     fn sidebar(&mut self, root_ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         egui::Panel::left("sidebar")
             .exact_size(232.0)
             .frame(
@@ -1717,7 +1834,7 @@ impl GuiApp {
                     ui.vertical(|ui| {
                         ui.label(RichText::new("AK820-Linux").size(15.0).strong().color(TEXT));
                         ui.label(
-                            RichText::new(format!("v{APP_VERSION} · Studio"))
+                            RichText::new(format!("v{APP_VERSION} · {}", tr!(lang, "Studio")))
                                 .size(11.0)
                                 .color(MUTED),
                         );
@@ -1729,7 +1846,7 @@ impl GuiApp {
 
                 for tab in Tab::ALL {
                     let active = self.tab == tab;
-                    if sidebar_nav(ui, tab, active).clicked() {
+                    if sidebar_nav(ui, tab, active, lang).clicked() {
                         self.tab = tab;
                         self.recording_key = false;
                         self.recording_super = false;
@@ -1753,9 +1870,9 @@ impl GuiApp {
                         ui.painter().circle_filled(rect.center(), 4.0, status_color);
                         ui.label(
                             RichText::new(if connected {
-                                format!("Połączono ({})", self.connection_mode())
+                                trf!(lang, "Connected ({})", self.connection_mode())
                             } else {
-                                "Brak urządzenia".to_owned()
+                                tr!(lang, "No device").to_owned()
                             })
                             .size(11.5)
                             .strong()
@@ -1769,6 +1886,7 @@ impl GuiApp {
     }
 
     fn status_bar(&mut self, root_ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         egui::Panel::bottom("status_bar")
             .exact_size(30.0)
             .frame(
@@ -1783,12 +1901,16 @@ impl GuiApp {
                     ui.label(RichText::new(&self.status).size(11.5).color(color));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("Profil: {}", self.settings.active_profile))
+                            RichText::new(trf!(lang, "Profile: {}", self.settings.active_profile))
                                 .size(11.0)
                                 .color(MUTED),
                         );
                         if self.profile != self.saved_profile {
-                            ui.label(RichText::new("Niezapisane zmiany").size(11.0).color(ACCENT));
+                            ui.label(
+                                RichText::new(tr!(lang, "Unsaved changes"))
+                                    .size(11.0)
+                                    .color(ACCENT),
+                            );
                         }
                     });
                 });
@@ -1798,6 +1920,12 @@ impl GuiApp {
 
 fn profiles_dir_names(dir: &Path) -> Vec<String> {
     crate::model::list_profiles(dir)
+}
+
+impl Drop for GuiApp {
+    fn drop(&mut self) {
+        self.live_stop.store(true, Ordering::SeqCst);
+    }
 }
 
 pub fn expand_path(input: &str) -> PathBuf {

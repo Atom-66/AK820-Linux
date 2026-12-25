@@ -3,6 +3,8 @@
 
 use eframe::egui::{self, Color32, RichText, Stroke};
 
+use crate::settings::KeyboardLanguage;
+
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x14, 0x18);
 pub const PANEL: Color32 = Color32::from_rgb(0x16, 0x19, 0x1f);
 pub const CARD: Color32 = Color32::from_rgb(0x1a, 0x1d, 0x24);
@@ -11,15 +13,15 @@ pub const BORDER: Color32 = Color32::from_rgb(0x2b, 0x31, 0x3d);
 pub const BORDER_STRONG: Color32 = Color32::from_rgb(0x3a, 0x42, 0x52);
 pub const INPUT_BG: Color32 = Color32::from_rgb(0x13, 0x16, 0x1b);
 pub const KEY_BG: Color32 = Color32::from_rgb(0x25, 0x2b, 0x36);
-pub const ACCENT: Color32 = Color32::from_rgb(0xf5, 0x9e, 0x0b);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
+pub const ACCENT: Color32 = Color32::from_rgb(0xd9, 0x6b, 0x00);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xe3, 0x78, 0x10);
 pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x3b, 0x2e, 0x16);
 pub const TEXT: Color32 = Color32::from_rgb(0xed, 0xef, 0xf3);
 pub const MUTED: Color32 = Color32::from_rgb(0x8b, 0x93, 0xa3);
 pub const OK: Color32 = Color32::from_rgb(0x22, 0xc5, 0x5e);
 pub const ERROR: Color32 = Color32::from_rgb(0xef, 0x44, 0x44);
 pub const WARN: Color32 = Color32::from_rgb(0xf5, 0xa6, 0x23);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0x17, 0x11, 0x04);
+pub const ON_ACCENT: Color32 = Color32::WHITE;
 
 pub fn apply(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -186,14 +188,6 @@ pub fn status_pill(ui: &mut egui::Ui, text: &str, ok: bool) {
     badge(ui, text, if ok { OK } else { ERROR });
 }
 
-pub fn pending_hid_badge(ui: &mut egui::Ui) {
-    badge(ui, "Zapis lokalny (brak potwierdzonej ramki HID)", WARN);
-}
-
-pub fn hid_confirmed_badge(ui: &mut egui::Ui) {
-    badge(ui, "Protokół HID potwierdzony", OK);
-}
-
 /// Draws a small vector icon for a sidebar tab (no external icon font needed).
 pub fn paint_tab_icon(
     painter: &egui::Painter,
@@ -294,7 +288,12 @@ pub fn paint_tab_icon(
 }
 
 /// Sidebar navigation entry with a vector icon and a text label.
-pub fn sidebar_nav(ui: &mut egui::Ui, tab: super::Tab, active: bool) -> egui::Response {
+pub fn sidebar_nav(
+    ui: &mut egui::Ui,
+    tab: super::Tab,
+    active: bool,
+    lang: KeyboardLanguage,
+) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 40.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
@@ -314,10 +313,10 @@ pub fn sidebar_nav(ui: &mut egui::Ui, tab: super::Tab, active: bool) -> egui::Re
                 egui::pos2(rect.left(), rect.top() + 7.0),
                 egui::vec2(3.0, rect.height() - 14.0),
             );
-            painter.rect_filled(bar, 2.0, ACCENT_HOVER);
+            painter.rect_filled(bar, 2.0, Color32::WHITE);
         }
-        let icon_color = if active { ON_ACCENT } else { ACCENT };
-        let text_color = if active { ON_ACCENT } else { TEXT };
+        let icon_color = if active { Color32::WHITE } else { ACCENT };
+        let text_color = if active { Color32::WHITE } else { TEXT };
         paint_tab_icon(
             painter,
             tab,
@@ -325,7 +324,7 @@ pub fn sidebar_nav(ui: &mut egui::Ui, tab: super::Tab, active: bool) -> egui::Re
             icon_color,
         );
         let galley = painter.layout_no_wrap(
-            tab.label().to_owned(),
+            tab.label(lang).to_owned(),
             egui::FontId::proportional(13.5),
             text_color,
         );

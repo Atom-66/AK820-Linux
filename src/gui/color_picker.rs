@@ -3,7 +3,9 @@
 
 use eframe::egui::{self, Color32, Pos2, RichText, Sense, Stroke, Vec2};
 
+use super::i18n::tr;
 use super::theme::{ACCENT, BORDER, CARD_HOVER, INPUT_BG, MUTED};
+use crate::settings::KeyboardLanguage;
 
 pub fn hsv_to_rgb(hue: f32, sat: f32, val: f32) -> [u8; 3] {
     let h = hue.rem_euclid(360.0) / 60.0;
@@ -205,14 +207,14 @@ pub fn swatch_button(ui: &mut egui::Ui, rgb: [u8; 3], selected: bool, label: &st
 }
 
 pub const QUICK_COLORS: [(&str, [u8; 3]); 8] = [
-    ("Pomarańcz", [255, 122, 0]),
-    ("Czerwony", [239, 68, 68]),
-    ("Żółty", [250, 204, 21]),
-    ("Zielony", [34, 197, 94]),
-    ("Cyjan", [34, 211, 238]),
-    ("Błękit", [47, 129, 247]),
-    ("Fiolet", [168, 85, 247]),
-    ("Biały", [255, 255, 255]),
+    ("Orange", [255, 122, 0]),
+    ("Red", [239, 68, 68]),
+    ("Yellow", [250, 204, 21]),
+    ("Green", [34, 197, 94]),
+    ("Cyan", [34, 211, 238]),
+    ("Blue", [47, 129, 247]),
+    ("Purple", [168, 85, 247]),
+    ("White", [255, 255, 255]),
 ];
 
 /// Complete picker: 2D field + hue strip + R/G/B sliders + HEX field +
@@ -221,6 +223,7 @@ pub const QUICK_COLORS: [(&str, [u8; 3]); 8] = [
 /// the colour is changed externally.
 pub fn full_picker(
     ui: &mut egui::Ui,
+    lang: KeyboardLanguage,
     rgb: &mut [u8; 3],
     hsv: &mut (f32, f32, f32),
     hex: &mut String,
@@ -284,7 +287,7 @@ pub fn full_picker(
         }
         if parse_rgb_hex(hex).is_none() {
             ui.label(
-                RichText::new("nieprawidłowy")
+                RichText::new(tr!(lang, "invalid"))
                     .size(10.5)
                     .color(super::theme::ERROR),
             );
@@ -304,7 +307,7 @@ pub fn full_picker(
     });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Ostatnie:").size(11.0).color(MUTED));
+        ui.label(RichText::new(tr!(lang, "Recent:")).size(11.0).color(MUTED));
         if recent.is_empty() {
             ui.label(RichText::new("—").size(11.0).color(MUTED));
         }

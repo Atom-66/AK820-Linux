@@ -1,12 +1,15 @@
 //! StatusNotifierItem / AppIndicator tray integration via `ksni`.
 //!
-//! Menu: Otwórz AK820-Linux, Aktywny profil (submenu), Synchronizuj czas teraz,
-//! separator, Zakończ. Left click activates (toggle window) through
-//! `Tray::activate`.
+//! Menu: Open AK820-Linux, Active profile (submenu), Sync time now,
+//! separator, Quit (localized EN/ZH). Left click activates (toggle window)
+//! through `Tray::activate`.
 
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
+
+use super::i18n::tr;
+use crate::settings::KeyboardLanguage;
 use ksni::blocking::TrayMethods;
 use ksni::menu::{StandardItem, SubMenu};
 use ksni::MenuItem;
@@ -26,6 +29,7 @@ pub struct TrayShared {
     pub events: Arc<Mutex<Vec<TrayEvent>>>,
     pub profiles: Arc<Mutex<Vec<String>>>,
     pub active_profile: Arc<Mutex<String>>,
+    pub language: Arc<Mutex<KeyboardLanguage>>,
     pub ctx: Option<egui::Context>,
 }
 
@@ -35,6 +39,7 @@ impl TrayShared {
             events: Arc::new(Mutex::new(Vec::new())),
             profiles: Arc::new(Mutex::new(vec!["default".to_owned()])),
             active_profile: Arc::new(Mutex::new("default".to_owned())),
+            language: Arc::new(Mutex::new(KeyboardLanguage::English)),
             ctx: Some(ctx),
         }
     }
@@ -61,6 +66,12 @@ impl TrayShared {
         }
         if let Ok(mut guard) = self.active_profile.lock() {
             *guard = active.to_owned();
+        }
+    }
+
+    pub fn set_language(&self, language: KeyboardLanguage) {
+        if let Ok(mut guard) = self.language.lock() {
+            *guard = language;
         }
     }
 }
@@ -122,10 +133,16 @@ impl ksni::Tray for Ak820Tray {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default();
+        let lang = self
+            .shared
+            .language
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or(KeyboardLanguage::English);
 
         let open_shared = self.shared.clone();
         let open = StandardItem {
-            label: "Otwórz AK820-Linux".to_owned(),
+            label: tr!(lang, "Open AK820-Linux").to_owned(),
             icon_name: "ak820-linux".to_owned(),
             activate: Box::new(move |_this: &mut Self| {
                 open_shared.push(TrayEvent::ShowWindow);
@@ -162,13 +179,13 @@ impl ksni::Tray for Ak820Tray {
             );
         }
         let profiles_menu = SubMenu {
-            label: "Aktywny profil".to_owned(),
+            label: tr!(lang, "Active profile").to_owned(),
             submenu: profile_items,
             ..Default::default()
         };
         let sync_shared = self.shared.clone();
         let sync = StandardItem {
-            label: "Synchronizuj czas teraz".to_owned(),
+            label: tr!(lang, "Sync time now").to_owned(),
             activate: Box::new(move |_this: &mut Self| {
                 sync_shared.push(TrayEvent::SyncTime);
             }),
@@ -176,7 +193,7 @@ impl ksni::Tray for Ak820Tray {
         };
         let quit_shared = self.shared.clone();
         let quit = StandardItem {
-            label: "Zakończ".to_owned(),
+            label: tr!(lang, "Quit").to_owned(),
             icon_name: "application-exit".to_owned(),
             activate: Box::new(move |_this: &mut Self| {
                 quit_shared.push(TrayEvent::Quit);
@@ -198,6 +215,15 @@ pub struct TrayHandle {
     _handle: Option<ksni::blocking::Handle<Ak820Tray>>,
 }
 
+impl TrayHandle {
+    /// Rebinds menu labels (language/profile changes) in the running tray.
+    pub fn refresh(&self) {
+        if let Some(handle) = &self._handle {
+            let _ = handle.update(|_| ());
+        }
+    }
+}
+
 fn session_bus_available() -> bool {
     if std::env::var("AK820_DISABLE_TRAY").is_ok() {
         return false;
@@ -217,6 +243,7 @@ pub fn start(ctx: Option<egui::Context>) -> TrayHandle {
             events: Arc::new(Mutex::new(Vec::new())),
             profiles: Arc::new(Mutex::new(vec!["default".to_owned()])),
             active_profile: Arc::new(Mutex::new("default".to_owned())),
+            language: Arc::new(Mutex::new(KeyboardLanguage::English)),
             ctx: None,
         },
     };

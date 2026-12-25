@@ -30,9 +30,9 @@ impl FitMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Fit => "Dopasuj (Fit)",
-            Self::Crop => "Wypełnij i przytnij (Crop)",
-            Self::Stretch => "Rozciągnij (Stretch)",
+            Self::Fit => "Fit",
+            Self::Crop => "Crop",
+            Self::Stretch => "Stretch",
         }
     }
 }
@@ -92,7 +92,7 @@ impl TftOptions {
 /// Decodes a static image or animated GIF into RGBA frames (up to 140).
 pub fn load_animation(path: &Path) -> Result<Vec<RawFrame>, String> {
     if !path.is_file() {
-        return Err(format!("Nie znaleziono pliku: {}", path.display()));
+        return Err(format!("File not found: {}", path.display()));
     }
     let is_gif = path
         .extension()
@@ -100,12 +100,12 @@ pub fn load_animation(path: &Path) -> Result<Vec<RawFrame>, String> {
         .map(|ext| ext.eq_ignore_ascii_case("gif"))
         .unwrap_or(false);
     if is_gif {
-        let file = File::open(path).map_err(|err| format!("Nie można otworzyć pliku: {err}"))?;
+        let file = File::open(path).map_err(|err| format!("Cannot open file: {err}"))?;
         let decoder = GifDecoder::new(BufReader::new(file))
-            .map_err(|err| format!("Nie można odczytać GIF-a: {err}"))?;
+            .map_err(|err| format!("Cannot read GIF: {err}"))?;
         let mut frames = Vec::new();
         for frame in decoder.into_frames().take(TFT_MAX_FRAMES) {
-            let frame = frame.map_err(|err| format!("Błąd dekodowania klatki GIF: {err}"))?;
+            let frame = frame.map_err(|err| format!("Error decoding GIF frame: {err}"))?;
             let (num, den) = frame.delay().numer_denom_ms();
             let delay_ms = num.checked_div(den).map(|v| v.max(20)).unwrap_or(100);
             let buffer = frame.into_buffer();
@@ -118,16 +118,16 @@ pub fn load_animation(path: &Path) -> Result<Vec<RawFrame>, String> {
             });
         }
         if frames.is_empty() {
-            return Err("GIF nie zawiera żadnych klatek.".to_owned());
+            return Err("GIF contains no frames.".to_owned());
         }
         Ok(frames)
     } else {
         let decoded = ImageReader::open(path)
-            .map_err(|err| format!("Nie można otworzyć pliku: {err}"))?
+            .map_err(|err| format!("Cannot open file: {err}"))?
             .with_guessed_format()
-            .map_err(|err| format!("Nie można rozpoznać formatu: {err}"))?
+            .map_err(|err| format!("Cannot detect format: {err}"))?
             .decode()
-            .map_err(|err| format!("Nie można zdekodować obrazu: {err}"))?;
+            .map_err(|err| format!("Cannot decode image: {err}"))?;
         let rgba = decoded.to_rgba8();
         let (width, height) = rgba.dimensions();
         if width == 0 || height == 0 {
@@ -256,11 +256,11 @@ pub fn max_blob_size() -> usize {
 /// Assembles the upload blob described in `PROTOCOL.md` §5.
 pub fn build_blob(frames: &[ProcessedFrame]) -> Result<Vec<u8>, String> {
     if frames.is_empty() {
-        return Err("Brak klatek do wysłania.".to_owned());
+        return Err("No frames to send.".to_owned());
     }
     if frames.len() > TFT_MAX_FRAMES {
         return Err(format!(
-            "Zbyt wiele klatek: {} (limit {TFT_MAX_FRAMES}).",
+            "Too many frames: {} (limit {TFT_MAX_FRAMES}).",
             frames.len()
         ));
     }
@@ -691,23 +691,23 @@ impl TftDocument {
     /// delays preserved).
     pub fn export_gif(&self, path: &Path) -> Result<(), String> {
         if self.frames.is_empty() {
-            return Err("Brak klatek do eksportu GIF.".to_owned());
+            return Err("No frames to export as GIF.".to_owned());
         }
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)
-                    .map_err(|err| format!("Nie można utworzyć {}: {err}", parent.display()))?;
+                    .map_err(|err| format!("Cannot create {}: {err}", parent.display()))?;
             }
         }
-        let file = File::create(path)
-            .map_err(|err| format!("Nie można utworzyć {}: {err}", path.display()))?;
+        let file =
+            File::create(path).map_err(|err| format!("Cannot create {}: {err}", path.display()))?;
         let mut encoder = GifEncoder::new(file);
         encoder
             .set_repeat(Repeat::Infinite)
-            .map_err(|err| format!("Błąd GIF: {err}"))?;
+            .map_err(|err| format!("GIF error: {err}"))?;
         for frame in &self.frames {
             let image = RgbaImage::from_raw(TFT_SIZE as u32, TFT_SIZE as u32, frame.rgba.clone())
-                .ok_or_else(|| "Nieprawidłowy rozmiar klatki TFT.".to_owned())?;
+                .ok_or_else(|| "Invalid TFT frame size.".to_owned())?;
             let gif_frame = GifFrame::from_parts(
                 image,
                 0,
@@ -716,7 +716,7 @@ impl TftDocument {
             );
             encoder
                 .encode_frame(gif_frame)
-                .map_err(|err| format!("Błąd zapisu klatki GIF: {err}"))?;
+                .map_err(|err| format!("Error writing GIF frame: {err}"))?;
         }
         Ok(())
     }

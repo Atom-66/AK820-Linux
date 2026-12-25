@@ -5,6 +5,47 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-25
+
+### Added
+
+- Live Device -> Host colour synchronization (`src/live_rgb.rs`): the GUI polls
+  `GET_FEATURE` response reports (65 bytes = `00` + 16 × `[index, R, G, B]`,
+  nine cyclically rotating blocks covering `0x00..0x8F`, ~6 Hz full table) in a
+  background thread and previews the keyboard's real per-key colours when a
+  device is connected.
+- 82-key live index mapping (`0x00..0x51` / spread through `0x79`, including
+  `PrtSc = 0x6E`) verified against the final capture bundle, shared with the
+  confirmed per-key RGB upload table.
+- Calibrated effect palettes (`CALIBRATED_PALETTES` in `src/lighting.rs`)
+  derived from the bundle previews, used as fallback when the keyboard is
+  disconnected or the app runs with `--dry-run`.
+- Unit tests for the `GET_FEATURE` decoder (REPORT.md sample blocks, ACK and
+  malformed rejection), 82-key mapping coverage, calibrated palettes, the
+  live state merge/expiry cycle and EN/ZH translation completeness.
+- Full Simplified Chinese interface translation regenerated into the bundled
+  Noto Sans SC subset (461 glyphs); the UI now exposes only English and Chinese.
+
+### Changed
+
+- Studio theme polish: darker amber accent (`#D96B00`) with white text on
+  primary buttons and active sidebar tabs, readable `Active:` profile label and
+  Diagnostics table headers, subtle dark keycaps with coloured legends and
+  clearer key geometry (`Space 6.25u`, right modifiers `1u`).
+- Knob renders as a standalone round dial with the centred `Knob` label; the TFT
+  tile is a readable square above the right arrow with the live clock.
+- Lighting tab layout rebalanced so the Parameters panel and colour picker stay
+  fully inside a 1260×840 window; the Single color option is disabled for
+  `06_colourful` and `08_spectrum` (`NO_SINGLE_SUPPORT`).
+- TFT editor simplified: timeline keeps `+`, `Duplicate`, trash and a small ms
+  field (drag-and-drop reordering only), tools are a compact icon strip, the
+  text input/size appear only after clicking `T`, Save/Export GIF are one
+  button, and technical blob/source/path text is gone.
+- Main tabs no longer show protocol jargon or internal paths; technical details
+  remain in Diagnostics only. Tray menu labels follow the selected language.
+- Bumped version to 0.7.0 across Cargo, Arch/Debian/Fedora packaging, website
+  download links, docs and screenshots.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

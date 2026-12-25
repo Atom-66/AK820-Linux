@@ -8,6 +8,7 @@ pub mod device;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod lighting;
+pub mod live_rgb;
 pub mod model;
 pub mod protocol;
 pub mod settings;

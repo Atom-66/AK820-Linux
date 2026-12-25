@@ -103,12 +103,12 @@ pub const PER_KEY_TABLE_LEN: usize = PER_KEY_BLOCKS as usize * PAYLOAD_LEN;
 /// is the vendor `light_index` (from `rgb-keyboard.xml`); 81 keys occupy the
 /// first 81 records and the remaining slots stay zero.
 pub const PER_KEY_LAYOUT: [u8; PER_KEY_RECORDS] = [
-    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x77, 0x13, 0x14,
-    0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x67, 0x75, 0x25, 0x26, 0x27,
-    0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x43, 0x76, 0x37, 0x38, 0x39, 0x3a,
-    0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x55, 0x79, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e,
-    0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x65, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x62, 0x63, 0x64,
-    0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x6e, 0x77, 0x13,
+    0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x67, 0x75, 0x25, 0x26,
+    0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x43, 0x76, 0x37, 0x38, 0x39,
+    0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x55, 0x79, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
+    0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x65, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x62, 0x63,
+    0x64, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
@@ -130,6 +130,7 @@ pub fn gui_key_light_index(key_id: &str) -> Option<u8> {
         "f10" => 11,
         "f11" => 12,
         "f12" => 13,
+        "prtsc" => 0x6e,
         "del" => 119,
         "grave" => 19,
         "1" => 20,
@@ -201,6 +202,50 @@ pub fn gui_key_light_index(key_id: &str) -> Option<u8> {
         _ => return None,
     };
     Some(index)
+}
+
+/// Full feature report returned by `GET_FEATURE` on the control collection:
+/// report ID `0x00` + 64-byte payload (16 entries of `[index, R, G, B]`).
+pub const COLOR_REPORT_LEN: usize = 65;
+/// The complete live colour table covers `0x00..=0x8F` in nine 16-entry
+/// blocks returned cyclically by the device (~6 Hz full cycles).
+pub const COLOR_TABLE_ENTRIES: usize = 144;
+/// Number of physical LED keys reported in the live colour table (`0x00..=0x51`
+/// in REPORT.md; the 82 mapped indices are spread across `0x00..=0x79`).
+pub const COLOR_KEY_COUNT: usize = 82;
+
+/// Decodes one `GET_FEATURE` colour block: 65 bytes with report ID `0x00`,
+/// then 16 `[index, R, G, B]` records whose indices are sequential and aligned
+/// to a 16-entry block (`0x00`, `0x10`, … `0x80`). Returns `None` for ACK
+/// replies (`04 20`/`04 02`/`04 f5` echoes) and malformed reports.
+pub fn decode_color_report(report: &[u8]) -> Option<Vec<(u8, [u8; 3])>> {
+    if report.len() != COLOR_REPORT_LEN || report[0] != REPORT_ID {
+        return None;
+    }
+    let base = report[1];
+    if !base.is_multiple_of(16) || base > 0x80 {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(16);
+    for index in 0..16 {
+        let offset = 1 + 4 * index;
+        let expected = base.wrapping_add(index as u8);
+        if report[offset] != expected {
+            return None;
+        }
+        entries.push((
+            expected,
+            [report[offset + 1], report[offset + 2], report[offset + 3]],
+        ));
+    }
+    Some(entries)
+}
+
+/// Whether the selected effect accepts the single-colour mode. The captured
+/// vendor preview shows `06_colourful` and `08_spectrum` ignoring the
+/// Colorful checkbox (`NO_SINGLE_SUPPORT`); they are rainbow-only.
+pub fn light_mode_supports_single(mode: u8) -> bool {
+    !matches!(mode, 6 | 8)
 }
 
 /// Arrow direction choices used by the Lighting Direction control.
@@ -602,7 +647,7 @@ pub fn screen_upload_commit() -> Frame {
 pub fn screen_upload_chunks(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     if blob.is_empty() || !blob.len().is_multiple_of(SCREEN_CHUNK_LEN) {
         return Err(format!(
-            "blob TFT musi być wielokrotnością {SCREEN_CHUNK_LEN} B (otrzymano {} B)",
+            "TFT blob must be a multiple of {SCREEN_CHUNK_LEN} B (got {} B)",
             blob.len()
         ));
     }
@@ -616,7 +661,7 @@ pub fn screen_upload_chunks(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         })
         .collect();
     if chunks.len() > u16::MAX as usize {
-        return Err(format!("zbyt wiele chunków TFT: {}", chunks.len()));
+        return Err(format!("too many TFT chunks: {}", chunks.len()));
     }
     Ok(chunks)
 }
@@ -635,7 +680,7 @@ pub fn per_key_table(assignments: &[(u8, Rgb)]) -> Result<[u8; PER_KEY_TABLE_LEN
     for &(index, _) in assignments {
         if !PER_KEY_LAYOUT.contains(&index) {
             return Err(format!(
-                "nieznany indeks LED per-key {index} (spoza 81-klawiszowego układu)"
+                "unknown per-key LED index {index} (outside the LED table)"
             ));
         }
     }
@@ -978,9 +1023,9 @@ mod tests {
         assert_eq!(&green[..4], &[0x01, 0x00, 0xfe, 0x00]);
         let blue = per_key_table(&[(1, Rgb { r: 0, g: 0, b: 255 })]).unwrap();
         assert_eq!(&blue[..4], &[0x01, 0x00, 0x00, 0xfe]);
-        // Captured key A = light_index 0x38 at record 45 (byte offset 180).
+        // Key A = light_index 0x38 at record 46 (byte offset 184) after PrtSc in the layout.
         let a_red = per_key_table(&[(0x38, Rgb { r: 255, g: 0, b: 0 })]).unwrap();
-        assert_eq!(&a_red[180..184], &[0x38, 0xfe, 0x00, 0x00]);
+        assert_eq!(&a_red[184..188], &[0x38, 0xfe, 0x00, 0x00]);
         assert!(per_key_table(&[(0xff, Rgb { r: 1, g: 2, b: 3 })]).is_err());
     }
 
@@ -990,8 +1035,8 @@ mod tests {
         assert_eq!(frames.len(), 10);
         assert_eq!(&frames[0].payload[..2], &[0x04, OP_REALTIME_BEGIN]);
         assert_eq!(frames[0].payload[8], 0x08);
-        // Key A = light_index 0x38 sits in block 2, record 13 (offset 52).
-        assert_eq!(frames[3].payload[52..56], [0x38, 0xfe, 0x00, 0x00]);
+        // Key A = light_index 0x38 sits in block 2, record 14 (offset 56).
+        assert_eq!(frames[3].payload[56..60], [0x38, 0xfe, 0x00, 0x00]);
         assert!(frames[1..9].iter().all(|f| f.payload.len() == 64));
         assert_eq!(&frames[9].payload[..2], &[0x04, OP_COMMIT]);
     }
@@ -1009,10 +1054,10 @@ mod tests {
             .collect();
         layout.sort_unstable();
         assert_eq!(indices, layout);
-        assert_eq!(indices.len(), 81);
+        assert_eq!(indices.len(), 82);
         assert_eq!(gui_key_light_index("knob"), None);
         assert_eq!(gui_key_light_index("tft"), None);
-        assert_eq!(gui_key_light_index("prtsc"), None);
+        assert_eq!(gui_key_light_index("prtsc"), Some(0x6e));
     }
 
     #[test]
@@ -1038,6 +1083,86 @@ mod tests {
         assert_eq!(direction_arrow(11, 0x01), Some(DirectionArrow::Left));
         assert_eq!(direction_arrow(11, 0x00), Some(DirectionArrow::Right));
         assert_eq!(direction_arrow(1, 0), None);
+    }
+
+    fn decode_hex(s: &str) -> Vec<u8> {
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn color_report_decodes_report_md_blocks() {
+        // REPORT.md §4 sample block (base 0x10, 16 keys).
+        let block = decode_hex(
+            "00100000001100000012000000133c193b147dbcbc15a86246166f2d5b17300000183f797c19a800001a7496751b6ca3a31c274f131d5f49281e1a4e411f0c4e13",
+        );
+        let entries = decode_color_report(&block).unwrap();
+        assert_eq!(entries.len(), 16);
+        assert_eq!(entries[0], (0x10, [0, 0, 0]));
+        assert_eq!(entries[1], (0x11, [0, 0, 0]));
+        assert_eq!(entries[2], (0x12, [0, 0, 0]));
+        assert_eq!(entries[3], (0x13, [60, 25, 59]));
+        assert_eq!(entries[4], (0x14, [125, 188, 188]));
+        assert_eq!(entries[5], (0x15, [168, 98, 70]));
+        assert_eq!(entries[6], (0x16, [111, 45, 91]));
+        assert_eq!(entries[7], (0x17, [48, 0, 0]));
+        assert_eq!(entries[15], (0x1f, [12, 78, 19]));
+
+        // First non-zero sample from REPORT.md (base 0x00).
+        let first = decode_hex(
+            "00000000000107031302697549039bc400040000000520635206050707071d150b08a860020984c6c60a314f4f0b271d080c0000a40d121d1d0e0000000f000000",
+        );
+        let entries = decode_color_report(&first).unwrap();
+        assert_eq!(entries[0], (0x00, [0, 0, 0]));
+        assert_eq!(entries[1], (0x01, [7, 3, 19]));
+        assert_eq!(entries[2], (0x02, [105, 117, 73]));
+        assert_eq!(entries[10], (0x0a, [49, 79, 79]));
+        assert_eq!(entries[14], (0x0e, [0, 0, 0]));
+        assert_eq!(entries[15], (0x0f, [0, 0, 0]));
+    }
+
+    #[test]
+    fn color_report_rejects_ack_and_malformed_reports() {
+        let ack = decode_hex(
+            "0004200001000000000800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        );
+        assert_eq!(ack.len(), 65);
+        assert!(decode_color_report(&ack).is_none());
+        assert!(decode_color_report(&[0u8; 64]).is_none());
+        let mut bad_base = decode_hex(
+            "00100000001100000012000000133c193b147dbcbc15a86246166f2d5b17300000183f797c19a800001a7496751b6ca3a31c274f131d5f49281e1a4e411f0c4e13",
+        );
+        bad_base[1] = 0x05;
+        assert!(decode_color_report(&bad_base).is_none());
+        let mut bad_index = bad_base;
+        bad_index[1] = 0x10;
+        bad_index[17] = 0x20;
+        assert!(decode_color_report(&bad_index).is_none());
+        let mut bad_id = bad_index;
+        bad_id[17] = 0x14;
+        bad_id[0] = 0x01;
+        assert!(decode_color_report(&bad_id).is_none());
+    }
+
+    #[test]
+    fn all_82_live_color_indices_map_to_physical_keys() {
+        let mut mapped = 0usize;
+        for key in crate::model::all_key_ids() {
+            if let Some(index) = gui_key_light_index(key) {
+                mapped += 1;
+                assert!(
+                    PER_KEY_LAYOUT.contains(&index),
+                    "index {index:#04x} for {key} missing from per-key layout"
+                );
+            }
+        }
+        assert_eq!(mapped, COLOR_KEY_COUNT);
+        assert_eq!(gui_key_light_index("prtsc"), Some(0x6e));
+        assert!(light_mode_supports_single(1));
+        assert!(light_mode_supports_single(7));
+        assert!(!light_mode_supports_single(6));
+        assert!(!light_mode_supports_single(8));
     }
 
     #[test]

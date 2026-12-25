@@ -120,6 +120,137 @@ fn hash(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
+/// Calibrated multi-colour palettes sampled from the supplied Ajazz preview
+/// GIFs (`rgb_previews/` and `direction_gifs/`). Used whenever live
+/// Device -> Host colours are unavailable (disconnected keyboard or
+/// `--dry-run`). Each effect keeps its own character instead of one generic
+/// rainbow: e.g. `falling` is blue/indigo, `spectrum` teal/blue, `static`
+/// cyan/green/amber/blue columns.
+pub const CALIBRATED_PALETTES: [&[[u8; 3]]; 20] = [
+    &[],
+    &[
+        [64, 196, 204],
+        [92, 220, 140],
+        [230, 150, 70],
+        [120, 140, 230],
+    ],
+    &[[90, 200, 220], [130, 160, 230], [220, 120, 160]],
+    &[[230, 200, 120], [120, 220, 200], [230, 140, 110]],
+    &[
+        [74, 150, 214],
+        [112, 196, 196],
+        [118, 126, 220],
+        [96, 200, 140],
+        [210, 150, 92],
+    ],
+    &[
+        [70, 110, 190],
+        [96, 146, 222],
+        [64, 96, 168],
+        [128, 160, 224],
+    ],
+    &[
+        [138, 96, 228],
+        [102, 140, 232],
+        [86, 206, 142],
+        [210, 86, 126],
+        [228, 150, 80],
+    ],
+    &[[86, 170, 228], [112, 150, 210], [142, 196, 220]],
+    &[
+        [70, 168, 228],
+        [86, 200, 214],
+        [124, 196, 232],
+        [160, 210, 232],
+    ],
+    &[
+        [214, 96, 140],
+        [186, 92, 200],
+        [228, 140, 100],
+        [120, 210, 150],
+    ],
+    &[
+        [80, 140, 214],
+        [96, 190, 200],
+        [120, 130, 224],
+        [210, 160, 90],
+    ],
+    &[
+        [80, 140, 214],
+        [120, 196, 200],
+        [200, 120, 130],
+        [150, 190, 130],
+    ],
+    &[
+        [146, 224, 150],
+        [102, 110, 224],
+        [88, 200, 132],
+        [176, 160, 224],
+    ],
+    &[
+        [110, 190, 230],
+        [86, 204, 180],
+        [180, 130, 220],
+        [230, 150, 120],
+    ],
+    &[[120, 180, 230], [160, 196, 240], [80, 140, 220]],
+    &[[120, 180, 230], [150, 210, 210], [210, 150, 130]],
+    &[
+        [120, 190, 200],
+        [96, 150, 210],
+        [160, 200, 150],
+        [128, 110, 200],
+    ],
+    &[
+        [80, 200, 210],
+        [96, 170, 230],
+        [160, 200, 230],
+        [220, 160, 100],
+    ],
+    &[
+        [110, 190, 200],
+        [96, 150, 210],
+        [140, 190, 180],
+        [200, 170, 110],
+    ],
+    &[
+        [120, 220, 140],
+        [150, 110, 220],
+        [96, 190, 220],
+        [220, 140, 160],
+    ],
+];
+
+/// Maps a hue into the calibrated palette of an effect with linear blending
+/// between neighbouring palette entries.
+pub fn calibrated_color(mode: u8, hue_deg: f32) -> [u8; 3] {
+    let palette = CALIBRATED_PALETTES
+        .get(mode as usize)
+        .copied()
+        .unwrap_or(&[]);
+    if palette.is_empty() {
+        return hsv(hue_deg.rem_euclid(360.0), 0.9, 1.0);
+    }
+    let count = palette.len() as f32;
+    let position = hue_deg.rem_euclid(360.0) / 360.0 * count;
+    let index = position.floor() as usize % palette.len();
+    let next = (index + 1) % palette.len();
+    let t = position.fract();
+    let a = palette[index];
+    let b = palette[next];
+    [
+        (a[0] as f32 * (1.0 - t) + b[0] as f32 * t)
+            .round()
+            .clamp(0.0, 255.0) as u8,
+        (a[1] as f32 * (1.0 - t) + b[1] as f32 * t)
+            .round()
+            .clamp(0.0, 255.0) as u8,
+        (a[2] as f32 * (1.0 - t) + b[2] as f32 * t)
+            .round()
+            .clamp(0.0, 255.0) as u8,
+    ]
+}
+
 /// Optional key-press pulse that drives the reactive effects (singleon,
 /// explode, launch, ripples). `age` is seconds since the key at
 /// `(origin_x, origin_y)` was pressed.
@@ -199,7 +330,7 @@ pub fn preview_color_xy_pulse(
         let color = if single {
             base
         } else {
-            hsv(x * 300.0, 0.9, 1.0)
+            calibrated_color(1, x * 300.0)
         };
         return scale(color, intensity);
     }
@@ -356,7 +487,7 @@ pub fn preview_color_xy_pulse(
     let color = if single {
         base
     } else {
-        hsv(hue.rem_euclid(360.0), 0.9, 1.0)
+        calibrated_color(mode, hue)
     };
     scale(color, factor.clamp(0.0, 1.0) * intensity)
 }
@@ -735,6 +866,27 @@ mod tests {
                 assert_eq!(xy.len(), 3);
             }
         }
+    }
+
+    #[test]
+    fn calibrated_palettes_cover_modes_and_remain_varied() {
+        assert_eq!(CALIBRATED_PALETTES.len(), LIGHT_MODE_COUNT as usize);
+        assert!(CALIBRATED_PALETTES[0].is_empty());
+        for mode in 1..LIGHT_MODE_COUNT {
+            assert!(
+                !CALIBRATED_PALETTES[mode as usize].is_empty(),
+                "mode {mode} needs a calibrated palette"
+            );
+            let a = calibrated_color(mode, 10.0);
+            let b = calibrated_color(mode, 190.0);
+            assert_ne!(a, b, "palette for mode {mode} should vary with hue");
+        }
+        // Static rainbow still differs left to right and ignores time.
+        let left = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.05, 0.5, 0, 80);
+        let right = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.95, 0.5, 10, 80);
+        let later = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 4.0, 0.05, 0.5, 0, 80);
+        assert_ne!(left, right);
+        assert_eq!(left, later);
     }
 
     #[test]

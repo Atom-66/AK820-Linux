@@ -1,18 +1,106 @@
-//! TFT editor tab — 3-column 128×128 PNG/GIF editor restyled for the studio
-//! design system: preview/import, canvas/timeline/tools, colour and upload.
+//! TFT editor tab — 3-column 128×128 PNG/GIF editor: preview/import,
+//! canvas/timeline/icon tools, colour and screen upload.
 
 use std::time::Instant;
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Vec2};
 
-use crate::gui::color_picker::{hsv_to_rgb, hue_slider, rgb_to_hsv, sv_picker, swatch_button};
+use crate::gui::color_picker::{hsv_to_rgb, hue_slider, rgb_to_hsv, sv_picker};
+use crate::gui::i18n::{tr, trf};
 use crate::gui::theme::*;
 use crate::gui::{GuiApp, TftTool};
 use crate::protocol;
 use crate::tft;
 
-fn swatch_button_rgb(ui: &mut egui::Ui, rgb: [u8; 3], selected: bool, label: &str) -> bool {
-    swatch_button(ui, rgb, selected, label)
+#[derive(Clone, Copy)]
+enum ToolIcon {
+    Pencil,
+    Eraser,
+    Fill,
+    Undo,
+    Redo,
+    Clear,
+    Text,
+    Trash,
+}
+
+fn icon_button(ui: &mut egui::Ui, icon: ToolIcon, selected: bool, tooltip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(30.0, 26.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let fill = if selected {
+            ACCENT
+        } else if response.hovered() {
+            CARD_HOVER
+        } else {
+            KEY_BG
+        };
+        let color = if selected { Color32::WHITE } else { TEXT };
+        painter.rect_filled(rect, 5.0, fill);
+        painter.rect_stroke(
+            rect,
+            5.0,
+            Stroke::new(
+                1.0,
+                if selected {
+                    ACCENT_HOVER
+                } else if response.hovered() {
+                    BORDER_STRONG
+                } else {
+                    BORDER
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        let c = rect.center();
+        let p = |dx: f32, dy: f32| c + Vec2::new(dx, dy);
+        let stroke = Stroke::new(1.6, color);
+        match icon {
+            ToolIcon::Pencil => {
+                painter.line_segment([p(-5.0, 5.0), p(3.5, -3.5)], stroke);
+                painter.line_segment([p(-5.0, 5.0), p(-5.5, 5.5)], Stroke::new(2.4, color));
+                painter.line_segment([p(2.0, -5.0), p(5.0, -2.0)], stroke);
+            }
+            ToolIcon::Eraser => {
+                painter.line_segment([p(-5.0, 1.0), p(1.0, -5.0)], stroke);
+                painter.line_segment([p(-5.0, 1.0), p(-0.5, 5.0)], stroke);
+                painter.line_segment([p(1.0, -5.0), p(5.0, -0.5)], stroke);
+                painter.line_segment([p(-0.5, 5.0), p(5.0, -0.5)], stroke);
+            }
+            ToolIcon::Fill => {
+                painter.line_segment([p(-4.0, -1.0), p(1.0, -5.0)], stroke);
+                painter.line_segment([p(-4.0, -1.0), p(1.0, 4.0)], stroke);
+                painter.circle_filled(p(4.5, 3.5), 2.4, color);
+            }
+            ToolIcon::Undo => {
+                painter.line_segment([p(-5.0, 0.0), p(4.0, 0.0)], stroke);
+                painter.line_segment([p(-5.0, 0.0), p(-1.5, -3.0)], stroke);
+                painter.line_segment([p(-5.0, 0.0), p(-1.5, 3.0)], stroke);
+            }
+            ToolIcon::Redo => {
+                painter.line_segment([p(-4.0, 0.0), p(5.0, 0.0)], stroke);
+                painter.line_segment([p(5.0, 0.0), p(1.5, -3.0)], stroke);
+                painter.line_segment([p(5.0, 0.0), p(1.5, 3.0)], stroke);
+            }
+            ToolIcon::Clear => {
+                painter.line_segment([p(-5.0, -5.0), p(5.0, 5.0)], stroke);
+                painter.line_segment([p(5.0, -5.0), p(-5.0, 5.0)], stroke);
+            }
+            ToolIcon::Text => {
+                painter.line_segment([p(-5.0, -5.0), p(5.0, -5.0)], stroke);
+                painter.line_segment([p(0.0, -5.0), p(0.0, 5.0)], stroke);
+            }
+            ToolIcon::Trash => {
+                painter.line_segment([p(-5.0, -3.5), p(5.0, -3.5)], stroke);
+                painter.line_segment([p(-2.5, -3.5), p(-2.0, -5.5)], stroke);
+                painter.line_segment([p(2.5, -3.5), p(2.0, -5.5)], stroke);
+                painter.line_segment([p(-3.5, -3.5), p(-3.0, 5.0)], stroke);
+                painter.line_segment([p(3.5, -3.5), p(3.0, 5.0)], stroke);
+                painter.line_segment([p(-3.0, 5.0), p(3.0, 5.0)], stroke);
+            }
+        }
+    }
+    response.on_hover_text(tooltip)
 }
 
 #[derive(Default)]
@@ -20,7 +108,6 @@ struct TftActions {
     new_doc: bool,
     import: bool,
     delete_doc: bool,
-    save_gif: bool,
     export_gif: bool,
     upload: bool,
     sync_time: bool,
@@ -29,21 +116,23 @@ struct TftActions {
     undo: bool,
     redo: bool,
     clear: bool,
-    fill_selected: bool,
     delete_frame: bool,
     add_text: bool,
     move_frame: Option<(usize, usize)>,
-    shift_frame: Option<i32>,
     set_all_delays: bool,
     reprocess: bool,
 }
 
 impl GuiApp {
     pub fn tab_tft(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         self.tab_heading(
             ui,
-            "Ekranik TFT",
-            "Edytor 128×128 PNG/GIF: podgląd, płótno, oś czasu z przeciąganiem, narzędzia i wysyłka 0x72.",
+            tr!(lang, "TFT Screen"),
+            tr!(
+                lang,
+                "128×128 PNG/GIF editor: preview, canvas, drag timeline, tools and upload."
+            ),
         );
         let ctx = ui.ctx().clone();
         if self.tft.source.is_none()
@@ -70,13 +159,14 @@ impl GuiApp {
         let center_w = (available - left_w - right_w - gap * 2.0).max(360.0);
 
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             // ----- Left column: preview + import -----
             ui.vertical(|ui| {
                 ui.set_width(left_w);
                 ui.set_max_width(left_w);
                 ui.set_width(left_w);
                 card(ui, |ui| {
-                    section_title(ui, "Podgląd 1:1");
+                    section_title(ui, tr!(lang, "1:1 preview"));
                     ui.add_space(5.0);
                     let side = (ui.available_width() - 8.0).clamp(120.0, 170.0);
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
@@ -99,53 +189,63 @@ impl GuiApp {
                     ui.add_space(5.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(format!("Klatki: {}", self.tft.doc.frame_count()))
-                                .strong()
-                                .color(ACCENT),
+                            RichText::new(trf!(
+                                lang,
+                                "Frames: {}",
+                                self.tft.doc.frame_count()
+                            ))
+                            .strong()
+                            .color(ACCENT),
                         );
                         ui.label(
-                            RichText::new(format!("{}×{} px", tft::TFT_SIZE, tft::TFT_SIZE))
-                                .size(11.0)
-                                .color(MUTED),
+                            RichText::new(trf!(
+                                lang,
+                                "{}×{} px",
+                                tft::TFT_SIZE,
+                                tft::TFT_SIZE
+                            ))
+                            .size(11.0)
+                            .color(MUTED),
                         );
                     });
-                    if let Some(source) = self.tft.source.as_ref() {
-                        ui.label(
-                            RichText::new(format!("Źródło: {} klatek", source.len()))
-                                .size(11.0)
-                                .color(MUTED),
-                        );
-                    }
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Plik (PNG/GIF)").size(11.5).color(MUTED));
+                    ui.label(
+                        RichText::new(tr!(lang, "File (PNG/GIF)"))
+                            .size(11.5)
+                            .color(MUTED),
+                    );
                     ui.add(
                         egui::TextEdit::singleline(&mut self.tft.path_input)
                             .desired_width(ui.available_width())
-                            .hint_text("ścieżka do .png / .gif"),
+                            .hint_text(tr!(lang, "PNG or GIF file")),
                     );
                     if let Some(error) = &self.tft.error {
                         ui.colored_label(ERROR, error);
                     }
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        if primary_button(ui, "Nowy").clicked() {
+                        if primary_button(ui, tr!(lang, "New")).clicked() {
                             actions.new_doc = true;
                         }
-                        if secondary_button(ui, "Importuj").clicked() {
+                        if secondary_button(ui, tr!(lang, "Import")).clicked() {
                             actions.import = true;
                         }
-                        if danger_button(ui, "Usuń").clicked() {
+                        if danger_button(ui, tr!(lang, "Delete")).clicked() {
                             actions.delete_doc = true;
                         }
                     });
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Kadrowanie / skalowanie").size(11.5).color(MUTED));
+                    ui.label(
+                        RichText::new(tr!(lang, "Crop / scale"))
+                            .size(11.5)
+                            .color(MUTED),
+                    );
                     ui.horizontal_wrapped(|ui| {
                         for fit in tft::FitMode::ALL {
                             let label = match fit {
-                                tft::FitMode::Fit => "Dopasuj",
-                                tft::FitMode::Crop => "Przytnij",
-                                tft::FitMode::Stretch => "Rozciągnij",
+                                tft::FitMode::Fit => tr!(lang, "Fit"),
+                                tft::FitMode::Crop => tr!(lang, "Crop"),
+                                tft::FitMode::Stretch => tr!(lang, "Stretch"),
                             };
                             if chip(ui, label, self.tft.fit == fit).clicked()
                                 && self.tft.fit != fit
@@ -157,7 +257,10 @@ impl GuiApp {
                     });
                     muted_label(
                         ui,
-                        "Podgląd i edytor pokazują wynik kadrowania. PNG/GIF można też przeciągnąć na okno.",
+                        tr!(
+                            lang,
+                            "Preview and editor show the crop result. You can also drop a PNG/GIF onto the window."
+                        ),
                     );
                 });
             });
@@ -170,15 +273,15 @@ impl GuiApp {
                 ui.set_width(center_w);
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        card_title(ui, "Płótno");
+                        card_title(ui, tr!(lang, "Canvas"));
                         if ui
-                            .selectable_label(!self.tft.mode_preview, "Edycja")
+                            .selectable_label(!self.tft.mode_preview, tr!(lang, "Edit"))
                             .clicked()
                         {
                             self.tft.mode_preview = false;
                         }
                         if ui
-                            .selectable_label(self.tft.mode_preview, "Podgląd")
+                            .selectable_label(self.tft.mode_preview, tr!(lang, "Preview"))
                             .clicked()
                         {
                             self.tft.mode_preview = true;
@@ -186,15 +289,23 @@ impl GuiApp {
                             self.tft.last_frame_at = Instant::now();
                         }
                         ui.separator();
-                        ui.checkbox(&mut self.tft.grid, "Siatka");
+                        ui.checkbox(&mut self.tft.grid, tr!(lang, "Grid"));
                         ui.separator();
                         if self.tft.mode_preview
-                            && secondary_button(ui, "Odśwież podgląd").clicked()
+                            && secondary_button(ui, tr!(lang, "Refresh preview")).clicked()
                         {
                             self.tft.frame_index = self.tft.doc.selected;
                             self.tft.last_frame_at = Instant::now();
                         }
-                        muted_label(ui, &format!("Klatka {} / {}", display_index + 1, self.tft.doc.frame_count()));
+                        muted_label(
+                            ui,
+                            &trf!(
+                                lang,
+                                "Frame {} / {}",
+                                display_index + 1,
+                                self.tft.doc.frame_count()
+                            ),
+                        );
                     });
                     ui.add_space(4.0);
                     let side = (ui.available_width() - 4.0).clamp(160.0, 300.0);
@@ -308,8 +419,9 @@ impl GuiApp {
                     // Timeline with thumbnails, ms badges and drag reorder.
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Oś czasu").size(12.0).strong());
-                        muted_label(ui, "przeciągnij klatkę, aby zmienić kolejność");
+                        ui.label(RichText::new(tr!(lang, "Timeline")).size(12.0).strong());
+                        ui.add_space(6.0);
+                        muted_label(ui, tr!(lang, "drag a frame to reorder"));
                     });
                     let frame_count = self.tft.doc.frame_count();
                     let selected_frame = self.tft.doc.selected;
@@ -323,7 +435,7 @@ impl GuiApp {
                         .scroll_bar_visibility(
                             egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
                         )
-                        .max_height(88.0)
+                        .max_height(82.0)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
@@ -331,7 +443,7 @@ impl GuiApp {
                                     let thumb = self.tft.ensure_thumb(&ctx_timeline, index);
                                     let delay = self.tft.doc.frames[index].delay_ms;
                                     let (thumb_rect, thumb_response) = ui.allocate_exact_size(
-                                        Vec2::new(58.0, 58.0),
+                                        Vec2::new(56.0, 56.0),
                                         Sense::click_and_drag(),
                                     );
                                     new_rects.push(thumb_rect);
@@ -433,7 +545,7 @@ impl GuiApp {
                         actions.move_frame = Some((from, to));
                     }
 
-                    // Timeline / frame controls.
+                    // Slim timeline controls: +, duplicate, delete, small ms.
                     ui.add_space(4.0);
                     if let Some(index) = timeline_click {
                         self.tft.doc.selected = index.min(frame_count.saturating_sub(1));
@@ -444,24 +556,26 @@ impl GuiApp {
                     let selected = self.tft.doc.selected.min(frame_count.saturating_sub(1));
                     let mut delay_value = self.tft.doc.frames[selected].delay_ms;
                     ui.horizontal_wrapped(|ui| {
-                        if secondary_button(ui, "+ Klatka").clicked() {
+                        if secondary_button(ui, "+").clicked() {
                             actions.add_frame = true;
                         }
-                        if secondary_button(ui, "Duplikuj").clicked() {
+                        if secondary_button(ui, tr!(lang, "Duplicate")).clicked() {
                             actions.duplicate_frame = true;
                         }
-                        if secondary_button(ui, "< Przesuń").clicked() {
-                            actions.shift_frame = Some(-1);
-                        }
-                        if secondary_button(ui, "Przesuń >").clicked() {
-                            actions.shift_frame = Some(1);
-                        }
-                        if secondary_button(ui, "Usuń klatkę").clicked() {
+                        if icon_button(
+                            ui,
+                            ToolIcon::Trash,
+                            false,
+                            tr!(lang, "Delete frame"),
+                        )
+                        .clicked()
+                        {
                             actions.delete_frame = true;
                         }
-                        ui.label("ms:");
+                        ui.label(muted_small(tr!(lang, "ms")));
                         if ui
-                            .add(
+                            .add_sized(
+                                [48.0, 22.0],
                                 egui::DragValue::new(&mut delay_value)
                                     .range(20..=4000)
                                     .speed(5),
@@ -471,64 +585,85 @@ impl GuiApp {
                             self.tft.doc.frames[selected].delay_ms = delay_value.clamp(20, 4000);
                             self.tft.invalidate_frame(selected);
                         }
-                        ui.label("wszystkie:");
-                        ui.add(
-                            egui::DragValue::new(&mut self.tft.all_delay_ms)
-                                .range(20..=4000)
-                                .speed(5),
-                        );
-                        if secondary_button(ui, "Ustaw ms wszystkich").clicked() {
-                            actions.set_all_delays = true;
-                        }
                     });
 
-                    // Tools.
+                    // Compact icon tool strip.
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        if chip(ui, "Ołówek", self.tft.tool == TftTool::Pencil).clicked() {
+                        if icon_button(
+                            ui,
+                            ToolIcon::Pencil,
+                            self.tft.tool == TftTool::Pencil,
+                            tr!(lang, "Pencil"),
+                        )
+                        .clicked()
+                        {
                             self.tft.tool = TftTool::Pencil;
                         }
-                        if chip(ui, "Gumka", self.tft.tool == TftTool::Eraser).clicked() {
+                        if icon_button(
+                            ui,
+                            ToolIcon::Eraser,
+                            self.tft.tool == TftTool::Eraser,
+                            tr!(lang, "Eraser"),
+                        )
+                        .clicked()
+                        {
                             self.tft.tool = TftTool::Eraser;
                         }
-                        if chip(ui, "Wiadro (wypełnij)", self.tft.tool == TftTool::Fill).clicked()
+                        if icon_button(
+                            ui,
+                            ToolIcon::Fill,
+                            self.tft.tool == TftTool::Fill,
+                            tr!(lang, "Fill"),
+                        )
+                        .clicked()
                         {
                             self.tft.tool = TftTool::Fill;
                         }
                         ui.separator();
-                        if secondary_button(ui, "Cofnij").clicked() {
+                        if icon_button(ui, ToolIcon::Undo, false, tr!(lang, "Undo")).clicked() {
                             actions.undo = true;
                         }
-                        if secondary_button(ui, "Ponów").clicked() {
+                        if icon_button(ui, ToolIcon::Redo, false, tr!(lang, "Redo")).clicked() {
                             actions.redo = true;
                         }
-                        if secondary_button(ui, "Wypełnij").clicked() {
-                            actions.fill_selected = true;
-                        }
-                        if secondary_button(ui, "Wyczyść").clicked() {
+                        ui.separator();
+                        if icon_button(ui, ToolIcon::Clear, false, tr!(lang, "Clear")).clicked() {
                             actions.clear = true;
                         }
-                    });
-                    ui.add_space(2.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Tekst:");
-                        let text_response = ui.add(
-                            egui::TextEdit::singleline(&mut self.tft.text_input)
-                                .desired_width(130.0)
-                                .hint_text("Wpisz tekst..."),
-                        );
-                        ui.label("Rozmiar:");
-                        ui.add(
-                            egui::DragValue::new(&mut self.tft.font_size)
-                                .range(1..=8)
-                                .prefix("×"),
-                        );
-                        let enter = text_response.lost_focus()
-                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                        if secondary_button(ui, "Dodaj tekst").clicked() || enter {
-                            actions.add_text = true;
+                        ui.separator();
+                        if icon_button(
+                            ui,
+                            ToolIcon::Text,
+                            self.tft.text_tool_open,
+                            tr!(lang, "Text"),
+                        )
+                        .clicked()
+                        {
+                            self.tft.text_tool_open = !self.tft.text_tool_open;
                         }
                     });
+                    if self.tft.text_tool_open {
+                        ui.add_space(2.0);
+                        ui.horizontal_wrapped(|ui| {
+                            let text_response = ui.add(
+                                egui::TextEdit::singleline(&mut self.tft.text_input)
+                                    .desired_width(150.0)
+                                    .hint_text(tr!(lang, "Type text…")),
+                            );
+                            ui.label(tr!(lang, "Font size"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.tft.font_size)
+                                    .range(1..=8)
+                                    .prefix("×"),
+                            );
+                            let enter = text_response.lost_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                            if secondary_button(ui, tr!(lang, "Add text")).clicked() || enter {
+                                actions.add_text = true;
+                            }
+                        });
+                    }
                 });
             });
             ui.add_space(gap);
@@ -539,7 +674,7 @@ impl GuiApp {
                 ui.set_max_width(right_w);
                 ui.set_width(right_w);
                 card(ui, |ui| {
-                    section_title(ui, "Kolor i wysyłka");
+                    section_title(ui, tr!(lang, "Colour and output"));
                     ui.add_space(4.0);
                     let picker_width = ui.available_width().clamp(110.0, 212.0);
                     if let Some((sat, val)) =
@@ -579,23 +714,32 @@ impl GuiApp {
                     }
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 4.0);
                         for (label, rgb) in super::color_picker::QUICK_COLORS {
-                            if swatch_button_rgb(ui, rgb, self.tft.color == rgb, label) {
+                            if super::color_picker::swatch_button(
+                                ui,
+                                rgb,
+                                self.tft.color == rgb,
+                                tr!(lang, label),
+                            ) {
                                 preset_color = Some(rgb);
                             }
                         }
                     });
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Eksport GIF").size(11.5).color(MUTED));
+                    ui.label(
+                        RichText::new(tr!(lang, "GIF export"))
+                            .size(11.5)
+                            .color(MUTED),
+                    );
                     ui.add(
                         egui::TextEdit::singleline(&mut self.tft.export_path)
                             .desired_width(ui.available_width())
-                            .hint_text("~/ak820-tft-export.gif"),
+                            .hint_text("output.gif"),
                     );
                     ui.add_space(3.0);
                     ui.horizontal(|ui| {
-                        ui.label("Slot TFT:");
+                        ui.label(tr!(lang, "TFT slot:"));
                         ui.add(
                             egui::DragValue::new(&mut self.profile.config.tft.slot)
                                 .range(1..=protocol::TFT_SLOT_MAX),
@@ -606,9 +750,7 @@ impl GuiApp {
                     if ui
                         .add_sized(
                             [full_width, 28.0],
-                            egui::Button::new(
-                                RichText::new("Synchronizuj czas (Time Sync)").strong(),
-                            ),
+                            egui::Button::new(RichText::new(tr!(lang, "Sync time")).strong()),
                         )
                         .clicked()
                     {
@@ -617,16 +759,7 @@ impl GuiApp {
                     if ui
                         .add_sized(
                             [full_width, 28.0],
-                            egui::Button::new(RichText::new("Zapisz GIF").strong()),
-                        )
-                        .clicked()
-                    {
-                        actions.save_gif = true;
-                    }
-                    if ui
-                        .add_sized(
-                            [full_width, 28.0],
-                            egui::Button::new(RichText::new("Eksportuj GIF").strong()),
+                            egui::Button::new(RichText::new(tr!(lang, "Export GIF")).strong()),
                         )
                         .clicked()
                     {
@@ -637,8 +770,8 @@ impl GuiApp {
                         .add_sized(
                             [full_width, 32.0],
                             egui::Button::new(
-                                RichText::new("Wyślij do klawiatury (0x72)")
-                                    .color(ON_ACCENT)
+                                RichText::new(tr!(lang, "Send to screen"))
+                                    .color(Color32::WHITE)
                                     .strong(),
                             )
                             .fill(ACCENT)
@@ -647,26 +780,6 @@ impl GuiApp {
                         .clicked()
                     {
                         actions.upload = true;
-                    }
-                    ui.add_space(4.0);
-                    if let Ok(blob) = self.tft.doc.build_upload_blob() {
-                        ui.label(
-                            RichText::new(format!(
-                                "Blob: {} ({} klatek, {} chunków 4096 B)",
-                                tft::format_bytes(blob.len()),
-                                self.tft.doc.frame_count(),
-                                blob.len() / 4096
-                            ))
-                            .size(10.5)
-                            .color(MUTED),
-                        );
-                    }
-                    if !self.tft.saved_gif_path.is_empty() {
-                        ui.label(
-                            RichText::new(format!("Zapisany GIF: {}", self.tft.saved_gif_path))
-                                .size(10.0)
-                                .color(MUTED),
-                        );
                     }
                 });
             });
@@ -691,37 +804,29 @@ impl GuiApp {
             self.tft.reset_caches();
             self.profile.config.tft.last_image.clear();
             self.set_status(if actions.new_doc {
-                "Nowy projekt TFT (128×128)."
+                tr!(lang, "New TFT project (128×128).")
             } else {
-                "Usunięto projekt TFT."
+                tr!(lang, "TFT project deleted.")
             });
         } else if actions.import {
             let path = self.tft.path_input.clone();
             self.tft.load(&path, &ctx);
             if self.tft.error.is_none() {
                 self.profile.config.tft.last_image = path;
-                self.save_profile("Wczytano obraz/GIF do edytora TFT");
-                self.set_status("Wczytano obraz/GIF do edytora TFT.");
+                self.save_profile(tr!(lang, "Loaded image/GIF into the TFT editor"));
+                self.set_status(tr!(lang, "Image/GIF loaded into the TFT editor."));
             }
         }
         if actions.reprocess {
             self.tft.reprocess(&ctx);
-            self.set_status("Przetworzono obraz TFT z nowymi opcjami kadrowania.");
+            self.set_status(tr!(lang, "TFT image reprocessed with new crop options."));
         }
         if let Some((from, to)) = actions.move_frame {
             if self.tft.doc.move_frame(from, to) {
                 self.tft.mode_preview = false;
                 self.tft.sync_structure();
                 self.tft.invalidate_all();
-                self.set_status("Przeniesiono klatkę na osi czasu.");
-            }
-        }
-        if let Some(delta) = actions.shift_frame {
-            if self.tft.doc.shift_frame(delta) {
-                self.tft.mode_preview = false;
-                self.tft.sync_structure();
-                self.tft.invalidate_all();
-                self.set_status("Przeniesiono klatkę.");
+                self.set_status(tr!(lang, "Frame moved on the timeline."));
             }
         }
         if actions.add_frame {
@@ -737,18 +842,12 @@ impl GuiApp {
         if actions.undo && self.tft.doc.undo() {
             self.tft.sync_structure();
             self.tft.invalidate_all();
-            self.set_status("Cofnięto ostatnią edycję TFT.");
+            self.set_status(tr!(lang, "Last TFT edit undone."));
         }
         if actions.redo && self.tft.doc.redo() {
             self.tft.sync_structure();
             self.tft.invalidate_all();
-            self.set_status("Ponowiono edycję TFT.");
-        }
-        if actions.fill_selected {
-            let color = [self.tft.color[0], self.tft.color[1], self.tft.color[2], 255];
-            self.tft.doc.fill_selected(color);
-            let selected = self.tft.doc.selected;
-            self.tft.invalidate_frame(selected);
+            self.set_status(tr!(lang, "TFT edit redone."));
         }
         if actions.clear {
             self.tft.doc.clear_selected();
@@ -758,20 +857,21 @@ impl GuiApp {
         if actions.set_all_delays {
             self.tft.doc.set_all_delays(self.tft.all_delay_ms);
             self.tft.invalidate_all();
-            self.set_status(format!(
-                "Ustawiono {} ms dla wszystkich klatek.",
+            self.set_status(trf!(
+                lang,
+                "Set {} ms for all frames.",
                 self.tft.all_delay_ms
             ));
         }
         if actions.delete_frame && self.tft.doc.delete_frame() {
             self.tft.mode_preview = false;
             self.tft.sync_structure();
-            self.set_status("Usunięto klatkę TFT.");
+            self.set_status(tr!(lang, "TFT frame deleted."));
         }
         if actions.add_text {
             let text = self.tft.text_input.trim().to_owned();
             if text.is_empty() {
-                self.set_status("Wpisz tekst, aby dodać go do klatki.");
+                self.set_status(tr!(lang, "Type text to add it to the frame."));
             } else {
                 let scale = self.tft.font_size.clamp(1, 8);
                 let text_width =
@@ -782,15 +882,12 @@ impl GuiApp {
                 if self.tft.doc.draw_text(&text, x, y, scale, color) {
                     let selected = self.tft.doc.selected;
                     self.tft.invalidate_frame(selected);
-                    self.set_status(format!("Dodano tekst „{text}” do klatki."));
+                    self.set_status(trf!(lang, "Added text \"{}\" to the frame.", text));
                 }
             }
         }
         if actions.sync_time {
             self.sync_time_now();
-        }
-        if actions.save_gif {
-            self.save_tft_gif();
         }
         if actions.export_gif {
             self.export_tft_gif();
@@ -803,67 +900,73 @@ impl GuiApp {
         ui.add_space(10.0);
         let mut reprocess = false;
         card(ui, |ui| {
-            egui::CollapsingHeader::new("Opcje obrazu (jasność / kontrast / FPS / limit klatek)")
-                .id_salt("tft_image_options")
-                .default_open(false)
-                .show(ui, |ui| {
-                    muted_label(
-                        ui,
-                        "Zmiana tych opcji ponownie przetwarza źródło i resetuje edycję klatek.",
-                    );
-                    egui::Grid::new("tft_controls")
-                        .num_columns(2)
-                        .spacing([14.0, 6.0])
-                        .show(ui, |ui| {
-                            ui.label("Prędkość / FPS:");
-                            if ui
-                                .add(
-                                    egui::Slider::new(&mut self.tft.speed, 0.25..=4.0)
-                                        .logarithmic(true)
-                                        .text("×"),
+            egui::CollapsingHeader::new(tr!(
+                lang,
+                "Image options (brightness / contrast / FPS / frame limit)"
+            ))
+            .id_salt("tft_image_options")
+            .default_open(false)
+            .show(ui, |ui| {
+                muted_label(
+                    ui,
+                    tr!(
+                        lang,
+                        "Changing these options reprocesses the source and resets frame edits."
+                    ),
+                );
+                egui::Grid::new("tft_controls")
+                    .num_columns(2)
+                    .spacing([14.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(tr!(lang, "Speed / FPS:"));
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut self.tft.speed, 0.25..=4.0)
+                                    .logarithmic(true)
+                                    .text("×"),
+                            )
+                            .changed()
+                        {
+                            reprocess = true;
+                        }
+                        ui.end_row();
+                        ui.label(tr!(lang, "Brightness:"));
+                        if ui
+                            .add(egui::Slider::new(&mut self.tft.brightness, -100..=100))
+                            .changed()
+                        {
+                            reprocess = true;
+                        }
+                        ui.end_row();
+                        ui.label(tr!(lang, "Contrast:"));
+                        if ui
+                            .add(egui::Slider::new(&mut self.tft.contrast, -100..=100))
+                            .changed()
+                        {
+                            reprocess = true;
+                        }
+                        ui.end_row();
+                        ui.label(tr!(lang, "Frame limit:"));
+                        let max_frames = self.tft.source_frames.max(1);
+                        if ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut self.tft.frame_limit,
+                                    1..=tft::TFT_MAX_FRAMES.min(max_frames),
                                 )
-                                .changed()
-                            {
-                                reprocess = true;
-                            }
-                            ui.end_row();
-                            ui.label("Jasność:");
-                            if ui
-                                .add(egui::Slider::new(&mut self.tft.brightness, -100..=100))
-                                .changed()
-                            {
-                                reprocess = true;
-                            }
-                            ui.end_row();
-                            ui.label("Kontrast:");
-                            if ui
-                                .add(egui::Slider::new(&mut self.tft.contrast, -100..=100))
-                                .changed()
-                            {
-                                reprocess = true;
-                            }
-                            ui.end_row();
-                            ui.label("Limit klatek:");
-                            let max_frames = self.tft.source_frames.max(1);
-                            if ui
-                                .add(
-                                    egui::Slider::new(
-                                        &mut self.tft.frame_limit,
-                                        1..=tft::TFT_MAX_FRAMES.min(max_frames),
-                                    )
-                                    .text("klatek"),
-                                )
-                                .changed()
-                            {
-                                reprocess = true;
-                            }
-                            ui.end_row();
-                        });
-                });
+                                .text(tr!(lang, "frames")),
+                            )
+                            .changed()
+                        {
+                            reprocess = true;
+                        }
+                        ui.end_row();
+                    });
+            });
         });
         if reprocess {
             self.tft.reprocess(&ctx);
-            self.set_status("Przetworzono obraz TFT z nowymi opcjami.");
+            self.set_status(tr!(lang, "TFT image reprocessed with new options."));
         }
 
         // Clock style.
@@ -871,15 +974,15 @@ impl GuiApp {
         let mut style_changed = false;
         let mut save_style = false;
         card(ui, |ui| {
-            section_title(ui, "Zegar ekraniku");
+            section_title(ui, tr!(lang, "Screen clock"));
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Styl / motyw zegara:");
+                ui.label(tr!(lang, "Clock style / theme:"));
                 let styles = [
-                    ("digital", "Cyfrowy"),
-                    ("analog", "Analogowy"),
-                    ("minimal", "Minimalistyczny"),
-                    ("datetime", "Data i godzina"),
+                    ("digital", tr!(lang, "Digital")),
+                    ("analog", tr!(lang, "Analog")),
+                    ("minimal", tr!(lang, "Minimal")),
+                    ("datetime", tr!(lang, "Date & time")),
                 ];
                 for (id, label) in styles {
                     if chip(ui, label, self.profile.tft_clock_style == id).clicked() {
@@ -887,14 +990,17 @@ impl GuiApp {
                         style_changed = true;
                     }
                 }
-                badge(ui, "Styl lokalny (brak ramki HID)", WARN);
-                if secondary_button(ui, "Zapisz styl w profilu").clicked() {
+                badge(ui, tr!(lang, "Local style (no HID frame)"), WARN);
+                if secondary_button(ui, tr!(lang, "Save style to profile")).clicked() {
                     save_style = true;
                 }
             });
             muted_label(
                 ui,
-                "Synchronizacja czasu używa potwierdzonej transakcji RTC (0x28). Wybór stylu zegara zapisuje się lokalnie.",
+                tr!(
+                    lang,
+                    "Time sync uses the confirmed RTC transaction. The clock style choice is stored locally."
+                ),
             );
         });
         if style_changed {
@@ -902,8 +1008,12 @@ impl GuiApp {
             self.save_settings();
         }
         if save_style {
-            self.save_profile("Zapisano styl zegara TFT");
+            self.save_profile(tr!(lang, "Saved TFT clock style"));
         }
         self.show_dump(ui);
     }
+}
+
+fn muted_small(text: &str) -> RichText {
+    RichText::new(text).size(11.0).color(MUTED)
 }

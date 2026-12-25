@@ -117,10 +117,10 @@ pub const KEY_ROWS: [&[Keycap]; 6] = [
         k("ctrlleft", "Ctrl", 1.25),
         k("win", "Win", 1.25),
         k("altleft", "Alt", 1.25),
-        k("space", "Space", 5.5),
-        k("altright", "Alt", 1.25),
-        k("fn", "Fn", 1.25),
-        k("ctrlright", "Ctrl", 1.25),
+        k("space", "Space", 6.25),
+        k("altright", "Alt", 1.0),
+        k("fn", "Fn", 1.0),
+        k("ctrlright", "Ctrl", 1.0),
         k("left", "Left", 1.0),
         k("down", "Down", 1.0),
         k("right", "Right", 1.0),
@@ -194,13 +194,13 @@ impl KeyAction {
             Self::Key { key } => key.clone(),
             Self::Combo { modifiers, key } => format!("{}+{}", modifiers.join("+"), key),
             Self::Media { key } => format!("♪ {key}"),
-            Self::Mouse { button } => format!("Mysz: {button}"),
-            Self::Disabled => "Wyłączony".to_owned(),
+            Self::Mouse { button } => format!("Mouse: {button}"),
+            Self::Disabled => "Disabled".to_owned(),
             Self::Macro { macro_id } => macros
                 .iter()
                 .find(|m| &m.id == macro_id)
-                .map(|m| format!("Makro: {}", m.name))
-                .unwrap_or_else(|| format!("Makro: {macro_id}")),
+                .map(|m| format!("Macro: {}", m.name))
+                .unwrap_or_else(|| format!("Macro: {macro_id}")),
         }
     }
 }
@@ -260,8 +260,8 @@ pub enum EventKind {
 impl EventKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::KeyDown => "key down",
-            Self::KeyUp => "key up",
+            Self::KeyDown => "Key Down",
+            Self::KeyUp => "Key Up",
         }
     }
 }
@@ -278,9 +278,9 @@ pub enum PlaybackMode {
 impl PlaybackMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Once => "Raz",
-            Self::Hold => "Podczas przytrzymania",
-            Self::Loop => "Pętla",
+            Self::Once => "Once",
+            Self::Hold => "On hold",
+            Self::Loop => "Loop",
         }
     }
 }
@@ -372,14 +372,14 @@ impl ProfileData {
         let valid_keys = all_key_ids();
         for (key, action) in self.keymap.base.iter().chain(self.keymap.fn_layer.iter()) {
             if !valid_keys.contains(&key.as_str()) {
-                return Err(format!("nieznany klawisz w keymapie: {key}"));
+                return Err(format!("unknown key in keymap: {key}"));
             }
             validate_action(action, &self.macros)?;
         }
         let mut ids = Vec::new();
         for macro_def in &self.macros {
             if macro_def.name.trim().is_empty() {
-                return Err("nazwa makra nie może być pusta".to_owned());
+                return Err("macro name cannot be empty".to_owned());
             }
             if ids.contains(&macro_def.id) {
                 return Err(format!("zduplikowane ID makra: {}", macro_def.id));
@@ -387,11 +387,11 @@ impl ProfileData {
             ids.push(macro_def.id.clone());
             for event in &macro_def.events {
                 if event.key.trim().is_empty() {
-                    return Err(format!("makro '{}' ma puste zdarzenie", macro_def.name));
+                    return Err(format!("macro '{}' has an empty event", macro_def.name));
                 }
                 if event.delay_ms > 60_000 {
                     return Err(format!(
-                        "makro '{}' ma zbyt długie opóźnienie (max 60000 ms)",
+                        "macro '{}' delay is too long (max 60000 ms)",
                         macro_def.name
                     ));
                 }
@@ -399,14 +399,14 @@ impl ProfileData {
         }
         for (key, color) in &self.per_key_rgb {
             if !valid_keys.contains(&key.as_str()) {
-                return Err(format!("nieznany klawisz per-key RGB: {key}"));
+                return Err(format!("unknown per-key RGB key: {key}"));
             }
             if crate::lighting::parse_hex(color).is_none() {
-                return Err(format!("nieprawidłowy kolor per-key dla {key}: {color}"));
+                return Err(format!("invalid per-key colour for {key}: {color}"));
             }
         }
         if self.tft_clock_style.trim().is_empty() {
-            return Err("styl zegara TFT nie może być pusty".to_owned());
+            return Err("TFT clock style cannot be empty".to_owned());
         }
         Ok(())
     }
@@ -464,7 +464,7 @@ fn validate_action(action: &KeyAction, macros: &[Macro]) -> Result<(), String> {
     match action {
         KeyAction::Key { key } => {
             if key.trim().is_empty() {
-                Err("mapowanie klawisza nie może być puste".to_owned())
+                Err("key mapping cannot be empty".to_owned())
             } else {
                 Ok(())
             }
@@ -478,7 +478,7 @@ fn validate_action(action: &KeyAction, macros: &[Macro]) -> Result<(), String> {
         }
         KeyAction::Media { key } | KeyAction::Mouse { button: key } => {
             if key.trim().is_empty() {
-                Err("akcja wymaga wartości".to_owned())
+                Err("action requires a value".to_owned())
             } else {
                 Ok(())
             }
@@ -488,7 +488,7 @@ fn validate_action(action: &KeyAction, macros: &[Macro]) -> Result<(), String> {
             if macros.iter().any(|m| &m.id == macro_id) {
                 Ok(())
             } else {
-                Err(format!("makro {macro_id} nie istnieje"))
+                Err(format!("macro {macro_id} does not exist"))
             }
         }
     }
@@ -506,13 +506,13 @@ pub fn profile_json_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
 pub fn sanitize_profile_name(name: &str) -> Result<String, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err("nazwa profilu nie może być pusta".to_owned());
+        return Err("profile name cannot be empty".to_owned());
     }
     if trimmed.len() > 64 {
-        return Err("nazwa profilu może mieć maks. 64 znaki".to_owned());
+        return Err("profile name can be at most 64 characters".to_owned());
     }
     if trimmed == "." || trimmed == ".." || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err("nazwa profilu zawiera niedozwolone znaki".to_owned());
+        return Err("profile name contains forbidden characters".to_owned());
     }
     if trimmed
         .chars()
@@ -520,7 +520,7 @@ pub fn sanitize_profile_name(name: &str) -> Result<String, String> {
     {
         Ok(trimmed.to_owned())
     } else {
-        Err("nazwa profilu może zawierać tylko litery, cyfry, spacje, _ - .".to_owned())
+        Err("profile name may only contain letters, digits, spaces, _ - .".to_owned())
     }
 }
 

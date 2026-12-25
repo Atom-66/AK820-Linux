@@ -10,6 +10,7 @@ use eframe::egui::{self, RichText, Stroke};
 use crate::model::{EventKind, KeyAction, Layer, Macro, MacroEvent, PlaybackMode, KEY_ROWS};
 use crate::protocol;
 
+use super::i18n::{localize_summary, tr, trf};
 use super::keyboard::{self, KeyboardRender};
 use super::picker::{
     self, PickerCategory, BASIC_KEYS, FUNCTION_KEYS, MOUSE_LABELS, MULTIMEDIA_KEYS, NUMPAD_KEYS,
@@ -122,6 +123,7 @@ impl GuiApp {
         ui: &mut egui::Ui,
         selected: &str,
     ) -> Option<(String, KeyAction)> {
+        let lang = self.settings.language;
         let mut result: Option<(String, KeyAction)> = None;
         let query = self.picker_search.trim().to_lowercase();
         let search_active = !query.is_empty();
@@ -131,7 +133,11 @@ impl GuiApp {
         // System category exposes explicit modifier toggles.
         if use_mods {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Modyfikatory:").size(11.5).color(MUTED));
+                ui.label(
+                    RichText::new(tr!(lang, "Modifiers:"))
+                        .size(11.5)
+                        .color(MUTED),
+                );
                 if chip(ui, "Ctrl", self.picker_mods.ctrl).clicked() {
                     self.picker_mods.ctrl = !self.picker_mods.ctrl;
                 }
@@ -174,13 +180,15 @@ impl GuiApp {
                     }
                 }
                 for (label, value) in MULTIMEDIA_KEYS {
+                    let shown = tr!(lang, label);
                     if !label.to_lowercase().contains(&query)
+                        && !shown.to_lowercase().contains(&query)
                         && !value.to_lowercase().contains(&query)
                     {
                         continue;
                     }
                     matched += 1;
-                    if tile_button(ui, label, 128.0, false).clicked() {
+                    if tile_button(ui, shown, 128.0, false).clicked() {
                         result = Some((
                             selected.to_owned(),
                             KeyAction::Media {
@@ -190,13 +198,15 @@ impl GuiApp {
                     }
                 }
                 for (label, button) in MOUSE_LABELS {
+                    let shown = tr!(lang, label);
                     if !label.to_lowercase().contains(&query)
+                        && !shown.to_lowercase().contains(&query)
                         && !button.to_lowercase().contains(&query)
                     {
                         continue;
                     }
                     matched += 1;
-                    if tile_button(ui, label, 128.0, false).clicked() {
+                    if tile_button(ui, shown, 128.0, false).clicked() {
                         result = Some((
                             selected.to_owned(),
                             KeyAction::Mouse {
@@ -219,14 +229,15 @@ impl GuiApp {
                         ));
                     }
                 }
-                if "wyłącz klawisz".contains(&query) || "wylacz klawisz".contains(&query) {
+                let disable_label = tr!(lang, "Disable key");
+                if disable_label.to_lowercase().contains(&query) {
                     matched += 1;
-                    if tile_button(ui, "Wyłącz klawisz", 128.0, false).clicked() {
+                    if tile_button(ui, disable_label, 128.0, false).clicked() {
                         result = Some((selected.to_owned(), KeyAction::Disabled));
                     }
                 }
                 if matched == 0 {
-                    muted_label(ui, "Brak wyników wyszukiwania.");
+                    muted_label(ui, tr!(lang, "No search results."));
                 }
             });
             return result;
@@ -278,7 +289,7 @@ impl GuiApp {
             PickerCategory::Multimedia => {
                 ui.horizontal_wrapped(|ui| {
                     for (label, value) in MULTIMEDIA_KEYS {
-                        if tile_button(ui, label, 132.0, false).clicked() {
+                        if tile_button(ui, tr!(lang, label), 132.0, false).clicked() {
                             result = Some((
                                 selected.to_owned(),
                                 KeyAction::Media {
@@ -292,7 +303,7 @@ impl GuiApp {
             PickerCategory::Mouse => {
                 ui.horizontal_wrapped(|ui| {
                     for (label, button) in MOUSE_LABELS {
-                        if tile_button(ui, label, 128.0, false).clicked() {
+                        if tile_button(ui, tr!(lang, label), 128.0, false).clicked() {
                             result = Some((
                                 selected.to_owned(),
                                 KeyAction::Mouse {
@@ -325,13 +336,16 @@ impl GuiApp {
                 if self.profile.macros.is_empty() {
                     muted_label(
                         ui,
-                        "Brak zapisanych makr — utwórz makro w edytorze poniżej.",
+                        tr!(
+                            lang,
+                            "No macros saved — create a macro in the editor below."
+                        ),
                     );
                 } else {
                     ui.horizontal_wrapped(|ui| {
                         for macro_def in &self.profile.macros {
                             let label =
-                                format!("{} ({} zd.)", macro_def.name, macro_def.events.len());
+                                trf!(lang, "{} ({} ev.)", macro_def.name, macro_def.events.len());
                             if tile_button(ui, &label, 150.0, false).clicked() {
                                 result = Some((
                                     selected.to_owned(),
@@ -345,20 +359,24 @@ impl GuiApp {
                 }
             }
             PickerCategory::Off => {
-                if tile_button(ui, "Wyłącz klawisz", 150.0, false).clicked() {
+                if tile_button(ui, tr!(lang, "Disable key"), 150.0, false).clicked() {
                     result = Some((selected.to_owned(), KeyAction::Disabled));
                 }
-                muted_label(ui, "Klawisz nie wygeneruje żadnego zdarzenia.");
+                muted_label(ui, tr!(lang, "Key will not generate any event."));
             }
         }
         result
     }
 
     pub fn tab_keys(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         self.tab_heading(
             ui,
-            "Klawisze & Makra",
-            "Interaktywny układ 75% + knob + TFT, warstwy Base/Fn, nagrywanie i lista klawiszy oraz edytor makr.",
+            tr!(lang, "Keys & Macros"),
+            tr!(
+                lang,
+                "Interactive 75% layout with knob and TFT, Base/Fn layers, recording, key list and macro editor."
+            ),
         );
         let ctx = ui.ctx().clone();
         self.handle_key_capture(&ctx);
@@ -372,23 +390,23 @@ impl GuiApp {
         // ----- Interactive keyboard card -----
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Układ klawiatury");
+                section_title(ui, tr!(lang, "Keyboard layout"));
                 ui.separator();
-                ui.label(RichText::new("Warstwa:").size(12.0).color(MUTED));
-                if chip(ui, "Warstwa podstawowa", self.layer == Layer::Base).clicked()
+                ui.label(RichText::new(tr!(lang, "Layer:")).size(12.0).color(MUTED));
+                if chip(ui, tr!(lang, "Base layer"), self.layer == Layer::Base).clicked()
                     && self.layer != Layer::Base
                 {
                     self.layer = Layer::Base;
                     layer_changed = true;
                 }
-                if chip(ui, "Warstwa Fn", self.layer == Layer::Fn).clicked()
+                if chip(ui, tr!(lang, "Fn layer"), self.layer == Layer::Fn).clicked()
                     && self.layer != Layer::Fn
                 {
                     self.layer = Layer::Fn;
                     layer_changed = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if secondary_button(ui, "Przywróć całą klawiaturę").clicked() {
+                    if secondary_button(ui, tr!(lang, "Restore whole keyboard")).clicked() {
                         restore_all = true;
                     }
                     let has_selected = self.selected_key.is_some();
@@ -396,7 +414,7 @@ impl GuiApp {
                         .add_enabled(
                             has_selected,
                             egui::Button::new(
-                                RichText::new("Przywróć domyślny klawisz").size(13.0),
+                                RichText::new(tr!(lang, "Restore default key")).size(13.0),
                             )
                             .fill(KEY_BG)
                             .stroke(Stroke::new(1.0, BORDER))
@@ -412,10 +430,8 @@ impl GuiApp {
             let changed: BTreeSet<String> = layer_map.keys().cloned().collect();
             let mut badges = BTreeMap::new();
             for (key, action) in layer_map {
-                badges.insert(
-                    key.clone(),
-                    truncate(&action.summary(&self.profile.macros), 9),
-                );
+                let summary = localize_summary(lang, &action.summary(&self.profile.macros));
+                badges.insert(key.clone(), truncate(&summary, 9));
             }
             let colors = BTreeMap::new();
             let mut selected = BTreeSet::new();
@@ -442,9 +458,11 @@ impl GuiApp {
             ui.horizontal_wrapped(|ui| {
                 muted_label(
                     ui,
-                    "Kliknij klawisz, aby edytować. Pomarańczowa kropka = zmienione mapowanie.",
+                    tr!(
+                        lang,
+                        "Click a key to edit it. Orange dot = changed mapping."
+                    ),
                 );
-                pending_hid_badge(ui);
             });
         });
 
@@ -477,49 +495,62 @@ impl GuiApp {
                     .keymap
                     .layer(self.layer)
                     .get(&selected)
-                    .map(|action| action.summary(&self.profile.macros))
-                    .unwrap_or_else(|| "domyślny klawisz".to_owned());
+                    .map(|action| localize_summary(lang, &action.summary(&self.profile.macros)))
+                    .unwrap_or_else(|| tr!(lang, "default key").to_owned());
                 ui.horizontal_wrapped(|ui| {
                     section_title(
                         ui,
-                        &format!("Przypisanie: {} ({})", key_label(&selected), selected),
+                        &trf!(lang, "Assignment: {} ({})", key_label(&selected), selected),
                     );
-                    badge(ui, self.layer.label(), ACCENT);
-                    badge(ui, &format!("Akcja: {current_summary}"), MUTED);
+                    badge(ui, tr!(lang, self.layer.label()), ACCENT);
+                    badge(ui, &trf!(lang, "Action: {}", current_summary), MUTED);
                 });
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     if self.recording_key {
-                        if primary_button(ui, "Zatrzymaj nagrywanie").clicked() {
+                        if primary_button(ui, tr!(lang, "Stop recording")).clicked() {
                             stop_recording = true;
                         }
-                        badge(ui, "Słucham klawiatury… naciśnij klawisz lub skrót", ACCENT);
-                    } else if secondary_button(ui, "Nagraj klawisz / kombinację").clicked() {
+                        badge(
+                            ui,
+                            tr!(lang, "Listening for keyboard… press a key or shortcut"),
+                            ACCENT,
+                        );
+                    } else if secondary_button(ui, tr!(lang, "Record key / combo")).clicked() {
                         self.recording_key = true;
                         self.recording_super = false;
                         self.recording_macro = false;
                     }
-                    if secondary_button(ui, "Przywróć domyślny").clicked() {
+                    if secondary_button(ui, tr!(lang, "Restore default")).clicked() {
                         restore_from_panel = true;
                     }
                 });
                 if self.recording_key {
                     muted_label(
                         ui,
-                        "Przechwycone zostanie fizyczne wciśnięcie klawisza lub skrótu, np. Ctrl+Shift+S (Esc też jest klawiszem).",
+                        tr!(
+                            lang,
+                            "The physical key press or shortcut will be captured, e.g. Ctrl+Shift+S (Esc is also a key)."
+                        ),
                     );
                 }
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Lista klawiszy / akcji").size(13.0).strong());
+                    ui.label(
+                        RichText::new(tr!(lang, "Key / action list"))
+                            .size(13.0)
+                            .strong(),
+                    );
                     ui.add(
                         egui::TextEdit::singleline(&mut self.picker_search)
                             .desired_width(230.0)
-                            .hint_text("Szukaj klawisza lub akcji…"),
+                            .hint_text(tr!(lang, "Search for a key or action…")),
                     );
-                    if !self.picker_search.is_empty() && ui.small_button("Wyczyść").clicked() {
+                    if !self.picker_search.is_empty()
+                        && ui.small_button(tr!(lang, "Clear")).clicked()
+                    {
                         self.picker_search.clear();
                     }
                 });
@@ -527,7 +558,9 @@ impl GuiApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
                     for category in PickerCategory::ALL {
-                        if chip(ui, category.label(), self.picker_category == category).clicked() {
+                        if chip(ui, category.label(lang), self.picker_category == category)
+                            .clicked()
+                        {
                             self.picker_category = category;
                         }
                     }
@@ -537,11 +570,14 @@ impl GuiApp {
                     pending_assign = Some(assignment);
                 }
             } else {
-                section_title(ui, "Przypisanie klawisza");
+                section_title(ui, tr!(lang, "Key assignment"));
                 ui.add_space(4.0);
                 muted_label(
                     ui,
-                    "Kliknij klawisz na układzie powyżej, aby wybrać akcję: nagraj fizyczny klawisz lub skorzystaj z kategorii listy (Podstawowe, Funkcyjne, Numpad, Multimedia, Mysz, Systemowe / Kombinacje, Makra, Wyłącz klawisz).",
+                    tr!(
+                        lang,
+                        "Click a key on the layout above to select an action: record a physical key or use the list categories (Basic, Function, Numpad, Multimedia, Mouse, System / Combos, Macros, Disable key)."
+                    ),
                 );
             }
         });
@@ -549,7 +585,7 @@ impl GuiApp {
         if stop_recording {
             self.recording_key = false;
             self.recording_super = false;
-            self.set_status("Anulowano nagrywanie klawisza.");
+            self.set_status(tr!(lang, "Cancel key recording."));
         }
         if restore_from_panel {
             if let Some(key) = self.selected_key.clone() {
@@ -557,9 +593,9 @@ impl GuiApp {
             }
         }
         if let Some((key, action)) = pending_assign {
-            let summary = action.summary(&self.profile.macros);
+            let summary = localize_summary(lang, &action.summary(&self.profile.macros));
             self.assign_action(&key, action);
-            self.set_status(format!("Przypisano {summary} -> {key}"));
+            self.set_status(trf!(lang, "Assigned {} -> {}", summary, key));
         }
 
         // ----- Macro editor -----
@@ -579,38 +615,40 @@ impl GuiApp {
 
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Edytor makr");
-                pending_hid_badge(ui);
+                section_title(ui, tr!(lang, "Macro editor"));
                 if self.recording_macro {
-                    badge(ui, "Nagrywanie makra — naciśnij klawisze", ACCENT);
+                    badge(ui, tr!(lang, "Recording macro — press keys"), ACCENT);
                 }
             });
             muted_label(
                 ui,
-                "Oś zdarzeń: Key Down / Key Up + opóźnienie w ms po zdarzeniu. Możesz nagrać sekwencję lub dodać/edytować klawisz z listy. Potwierdzony szablon F6 (26 ms / 0 ms, Once) można wysłać do klawiatury.",
+                tr!(
+                    lang,
+                    "Event timeline: Key Down / Key Up + delay in ms after the event. Record a sequence or add/edit a key from the list. The confirmed F6 template (26 ms / 0 ms, Once) can be sent to the keyboard."
+                ),
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Nowe makro:");
+                ui.label(tr!(lang, "New macro:"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_macro_name)
                         .desired_width(160.0)
-                        .hint_text("nazwa makra"),
+                        .hint_text(tr!(lang, "macro name")),
                 );
-                if primary_button(ui, "+ Nowe").clicked() {
+                if primary_button(ui, tr!(lang, "+ New")).clicked() {
                     create_macro = true;
                 }
                 ui.separator();
-                ui.label("Import/Eksport:");
+                ui.label(tr!(lang, "Import/Export:"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.macro_io_path)
                         .desired_width(190.0)
                         .hint_text("~/ak820-macros.json"),
                 );
-                if secondary_button(ui, "Import").clicked() {
+                if secondary_button(ui, tr!(lang, "Import")).clicked() {
                     import_macros = true;
                 }
-                if secondary_button(ui, "Eksport").clicked() {
+                if secondary_button(ui, tr!(lang, "Export")).clicked() {
                     export_macros = true;
                 }
             });
@@ -626,7 +664,7 @@ impl GuiApp {
                 ui.vertical(|ui| {
                     ui.set_width(205.0);
                     if self.profile.macros.is_empty() {
-                        muted_label(ui, "Brak makr. Utwórz pierwsze makro.");
+                        muted_label(ui, tr!(lang, "No macros. Create the first macro."));
                     }
                     egui::ScrollArea::vertical()
                         .id_salt("macro_list")
@@ -635,8 +673,9 @@ impl GuiApp {
                             for macro_def in &self.profile.macros {
                                 let selected =
                                     self.selected_macro.as_deref() == Some(macro_def.id.as_str());
-                                let label = format!(
-                                    "{} ({} zd.)",
+                                let label = trf!(
+                                    lang,
+                                    "{} ({} ev.)",
                                     trunk_macro_name(&macro_def.name),
                                     macro_def.events.len()
                                 );
@@ -654,7 +693,7 @@ impl GuiApp {
                         {
                             let macro_def = &mut self.profile.macros[index];
                             ui.horizontal_wrapped(|ui| {
-                                ui.label("Nazwa:");
+                                ui.label(tr!(lang, "Name:"));
                                 if ui
                                     .add(
                                         egui::TextEdit::singleline(&mut macro_def.name)
@@ -664,9 +703,9 @@ impl GuiApp {
                                 {
                                     save_macros = true;
                                 }
-                                ui.label("Tryb:");
+                                ui.label(tr!(lang, "Mode:"));
                                 egui::ComboBox::from_id_salt("macro_mode")
-                                    .selected_text(macro_def.mode.label())
+                                    .selected_text(tr!(lang, macro_def.mode.label()))
                                     .show_ui(ui, |ui| {
                                         for mode in [
                                             PlaybackMode::Once,
@@ -677,7 +716,7 @@ impl GuiApp {
                                                 .selectable_value(
                                                     &mut macro_def.mode,
                                                     mode,
-                                                    mode.label(),
+                                                    tr!(lang, mode.label()),
                                                 )
                                                 .changed()
                                             {
@@ -686,15 +725,15 @@ impl GuiApp {
                                         }
                                     });
                                 if self.recording_macro {
-                                    if primary_button(ui, "Stop nagrywania").clicked() {
+                                    if primary_button(ui, tr!(lang, "Stop recording")).clicked() {
                                         toggle_macro_recording = true;
                                     }
-                                } else if secondary_button(ui, "Nagraj makro").clicked() {
+                                } else if secondary_button(ui, tr!(lang, "Record macro")).clicked() {
                                     toggle_macro_recording = true;
                                 }
                             });
                             ui.add_space(3.0);
-                            ui.label(RichText::new("Oś zdarzeń").size(12.5).strong());
+                            ui.label(RichText::new(tr!(lang, "Event timeline")).size(12.5).strong());
                             egui::ScrollArea::vertical()
                                 .id_salt("macro_events")
                                 .max_height(165.0)
@@ -702,7 +741,10 @@ impl GuiApp {
                                     if macro_def.events.is_empty() {
                                         muted_label(
                                             ui,
-                                            "Brak zdarzeń — nagraj makro lub dodaj zdarzenie poniżej.",
+                                            tr!(
+                                                lang,
+                                                "No events — record a macro or add an event below."
+                                            ),
                                         );
                                     }
                                     for (event_index, event) in
@@ -721,9 +763,9 @@ impl GuiApp {
                                                 event_index,
                                             ))
                                             .selected_text(if event.kind == EventKind::KeyDown {
-                                                "KEY DOWN"
+                                                tr!(lang, "KEY DOWN")
                                             } else {
-                                                "KEY UP"
+                                                tr!(lang, "KEY UP")
                                             })
                                             .width(92.0)
                                             .show_ui(ui, |ui| {
@@ -735,9 +777,9 @@ impl GuiApp {
                                                             &mut event.kind,
                                                             kind,
                                                             if kind == EventKind::KeyDown {
-                                                                "KEY DOWN"
+                                                                tr!(lang, "KEY DOWN")
                                                             } else {
-                                                                "KEY UP"
+                                                                tr!(lang, "KEY UP")
                                                             },
                                                         )
                                                         .changed()
@@ -752,7 +794,7 @@ impl GuiApp {
                                                 event_index,
                                             ))
                                             .selected_text(if event.key.is_empty() {
-                                                "klawisz…".to_owned()
+                                                tr!(lang, "key…").to_owned()
                                             } else {
                                                 event.key.clone()
                                             })
@@ -779,7 +821,7 @@ impl GuiApp {
                                                         }
                                                     });
                                             });
-                                            ui.label(RichText::new("-> delay").size(11.0).color(MUTED));
+                                            ui.label(RichText::new(tr!(lang, "-> delay")).size(11.0).color(MUTED));
                                             if ui
                                                 .add(
                                                     egui::DragValue::new(&mut event.delay_ms)
@@ -790,7 +832,7 @@ impl GuiApp {
                                             {
                                                 save_macros = true;
                                             }
-                                            if ui.small_button("Usuń").clicked() {
+                                            if ui.small_button(tr!(lang, "Delete")).clicked() {
                                                 remove_event =
                                                     Some((selected_id.clone(), event_index));
                                             }
@@ -799,24 +841,24 @@ impl GuiApp {
                                 });
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
-                                ui.label("Dodaj:");
+                                ui.label(tr!(lang, "Add:"));
                                 egui::ComboBox::from_id_salt("new_event_kind")
                                     .selected_text(if self.macro_event_kind == EventKind::KeyDown {
-                                        "KEY DOWN"
+                                        tr!(lang, "KEY DOWN")
                                     } else {
-                                        "KEY UP"
+                                        tr!(lang, "KEY UP")
                                     })
                                     .width(92.0)
                                     .show_ui(ui, |ui| {
                                         ui.selectable_value(
                                             &mut self.macro_event_kind,
                                             EventKind::KeyDown,
-                                            "KEY DOWN",
+                                            tr!(lang, "KEY DOWN"),
                                         );
                                         ui.selectable_value(
                                             &mut self.macro_event_kind,
                                             EventKind::KeyUp,
-                                            "KEY UP",
+                                            tr!(lang, "KEY UP"),
                                         );
                                     });
                                 if self.macro_event_key.is_empty() {
@@ -847,23 +889,23 @@ impl GuiApp {
                                         .range(0..=60_000)
                                         .suffix(" ms"),
                                 );
-                                if secondary_button(ui, "+ Dodaj").clicked() {
+                                if secondary_button(ui, tr!(lang, "+ Add")).clicked() {
                                     add_event = true;
                                 }
                             });
                             ui.add_space(5.0);
                             ui.horizontal_wrapped(|ui| {
-                                if secondary_button(ui, "Duplikuj makro").clicked() {
+                                if secondary_button(ui, tr!(lang, "Duplicate macro")).clicked() {
                                     duplicate_macro_id = Some(selected_id.clone());
                                 }
-                                if secondary_button(ui, "Usuń makro").clicked() {
+                                if secondary_button(ui, tr!(lang, "Delete macro")).clicked() {
                                     delete_macro_id = Some(selected_id.clone());
                                 }
-                                if primary_button(ui, "Zapisz makra").clicked() {
+                                if primary_button(ui, tr!(lang, "Save macros")).clicked() {
                                     save_macros = true;
                                 }
                                 if macro_def.matches_confirmed_f6_template()
-                                    && primary_button(ui, "Wyślij makro (szablon F6)").clicked()
+                                    && primary_button(ui, tr!(lang, "Send macro (F6 template)")).clicked()
                                 {
                                     send_macro_confirmed = true;
                                 }
@@ -871,12 +913,15 @@ impl GuiApp {
                             if !macro_def.matches_confirmed_f6_template() {
                                 muted_label(
                                     ui,
-                                    "Wysyłka HID: potwierdzony szablon F6 = KEY DOWN 26 ms + KEY UP 0 ms, tryb Once.",
+                                    tr!(
+                                        lang,
+                                        "HID send: confirmed F6 template = KEY DOWN 26 ms + KEY UP 0 ms, Once mode."
+                                    ),
                                 );
                             }
                         }
                     } else {
-                        muted_label(ui, "Wybierz makro z listy po lewej lub utwórz nowe.");
+                        muted_label(ui, tr!(lang, "Select a macro from the list on the left or create a new one."));
                     }
                 });
             });
@@ -889,23 +934,23 @@ impl GuiApp {
         if create_macro {
             let id = self.profile.next_macro_id();
             let name = if self.new_macro_name.trim().is_empty() {
-                "Makro".to_owned()
+                tr!(lang, "Macro").to_owned()
             } else {
                 self.new_macro_name.trim().to_owned()
             };
             self.profile.macros.push(Macro::new(id.clone(), name));
             self.selected_macro = Some(id);
-            self.new_macro_name = "Nowe makro".to_owned();
-            self.save_profile("Dodano makro");
+            self.new_macro_name = tr!(lang, "New macro").to_owned();
+            self.save_profile(tr!(lang, "Macro added"));
         } else if let Some(id) = duplicate_macro_id {
             if let Some(original) = self.profile.macros.iter().find(|m| m.id == id).cloned() {
                 let new_id = self.profile.next_macro_id();
                 let mut copy = original;
                 copy.id = new_id.clone();
-                copy.name = format!("{} (kopia)", copy.name);
+                copy.name = trf!(lang, "{} (copy)", copy.name);
                 self.profile.macros.push(copy);
                 self.selected_macro = Some(new_id);
-                self.save_profile("Zduplikowano makro");
+                self.save_profile(tr!(lang, "Macro duplicated"));
             }
         } else if let Some(id) = delete_macro_id {
             self.profile.macros.retain(|m| m.id != id);
@@ -918,17 +963,17 @@ impl GuiApp {
                 self.selected_macro = self.profile.macros.first().map(|m| m.id.clone());
             }
             self.recording_macro = false;
-            self.save_profile("Usunięto makro");
+            self.save_profile(tr!(lang, "Macro deleted"));
         } else if let Some((id, event_index)) = remove_event {
             if let Some(macro_def) = self.profile.macros.iter_mut().find(|m| m.id == id) {
                 if event_index < macro_def.events.len() {
                     macro_def.events.remove(event_index);
                 }
             }
-            self.save_profile("Usunięto zdarzenie makra");
+            self.save_profile(tr!(lang, "Macro event deleted"));
         } else if add_event {
             if self.macro_event_key.trim().is_empty() {
-                self.set_error("Wybierz klawisz dla zdarzenia makra.");
+                self.set_error(tr!(lang, "Select a key for the macro event."));
             } else if let Some(id) = self.selected_macro.clone() {
                 if let Some(macro_def) = self.profile.macros.iter_mut().find(|m| m.id == id) {
                     macro_def.events.push(MacroEvent {
@@ -937,49 +982,52 @@ impl GuiApp {
                         delay_ms: self.macro_event_delay.min(60_000),
                     });
                 }
-                self.save_profile("Dodano zdarzenie makra");
+                self.save_profile(tr!(lang, "Macro event added"));
             }
         } else if save_macros {
-            self.save_profile("Zapisano makra");
+            self.save_profile(tr!(lang, "Macros saved"));
         }
         if toggle_macro_recording {
             if self.recording_macro {
                 self.recording_macro = false;
-                self.save_profile("Nagrano makro");
-                self.set_status("Zakończono nagrywanie makra.");
+                self.save_profile(tr!(lang, "Macro recorded"));
+                self.set_status(tr!(lang, "Macro recording finished."));
             } else if self.selected_macro.is_some() {
                 self.recording_key = false;
                 self.recording_super = false;
                 self.recording_macro = true;
                 self.macro_record_started = Some(Instant::now());
                 self.macro_last_event = None;
-                self.set_status("Nagrywanie makra: naciśnij klawisze w oknie, potem Stop.");
+                self.set_status(tr!(
+                    lang,
+                    "Recording macro: press keys in the window, then Stop."
+                ));
             }
         }
         if send_macro_confirmed {
             let frames = protocol::macro_confirmed_sequence();
-            self.send_frames(&frames, "Makro (potwierdzony szablon F6)");
+            self.send_frames(&frames, tr!(lang, "Macro (confirmed F6 template)"));
         }
         if export_macros {
             let path = expand_path(&self.macro_io_path);
             match serde_json::to_string_pretty(&self.profile.macros) {
                 Ok(text) => match std::fs::write(&path, text) {
-                    Ok(()) => self.set_status(format!("Wyeksportowano makra: {}", path.display())),
+                    Ok(()) => self.set_status(trf!(lang, "Exported macros: {}", path.display())),
                     Err(error) => {
-                        self.set_error(format!("Nie można zapisać {}: {error}", path.display()))
+                        self.set_error(trf!(lang, "Cannot save {}: {}", path.display(), error))
                     }
                 },
-                Err(error) => self.set_error(format!("Błąd eksportu makr: {error}")),
+                Err(error) => self.set_error(trf!(lang, "Macro export error: {}", error)),
             }
         }
         if import_macros {
             let path = expand_path(&self.macro_io_path);
             match std::fs::read_to_string(&path)
-                .map_err(|error| format!("Nie można odczytać {}: {error}", path.display()))
+                .map_err(|error| trf!(lang, "Cannot read {}: {}", path.display(), error))
                 .and_then(|text| {
                     serde_json::from_str::<Vec<Macro>>(&text)
                         .or_else(|_| serde_json::from_str::<Macro>(&text).map(|m| vec![m]))
-                        .map_err(|error| format!("Nieprawidłowy JSON makr: {error}"))
+                        .map_err(|error| trf!(lang, "Invalid macro JSON: {}", error))
                 }) {
                 Ok(macros) => {
                     let mut imported = 0usize;
@@ -1000,11 +1048,9 @@ impl GuiApp {
                     }
                     if imported > 0 {
                         self.selected_macro = self.profile.macros.last().map(|m| m.id.clone());
-                        self.save_profile(&format!("Zaimportowano makra ({imported})"));
+                        self.save_profile(&trf!(lang, "Imported macros ({})", imported));
                     } else {
-                        self.set_error(
-                            "Nie zaimportowano żadnego makra (puste lub nieprawidłowe).",
-                        );
+                        self.set_error(tr!(lang, "No macro was imported (empty or invalid)."));
                     }
                 }
                 Err(error) => self.set_error(error),

@@ -210,12 +210,12 @@ fn build_client() -> Result<reqwest::blocking::Client, String> {
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::limited(10))
         .build()
-        .map_err(|err| format!("Nie można utworzyć klienta HTTP: {err}"))
+        .map_err(|err| format!("Cannot create HTTP client: {err}"))
 }
 
 fn parse_version(text: &str) -> Result<semver::Version, String> {
     let trimmed = text.trim().trim_start_matches('v');
-    semver::Version::parse(trimmed).map_err(|err| format!("Nieprawidłowa wersja '{text}': {err}"))
+    semver::Version::parse(trimmed).map_err(|err| format!("Invalid version '{text}': {err}"))
 }
 
 pub fn is_newer(current: &str, latest: &str) -> Result<bool, String> {
@@ -226,7 +226,7 @@ pub fn is_newer(current: &str, latest: &str) -> Result<bool, String> {
 
 pub fn parse_release_json(text: &str) -> Result<ReleaseInfo, String> {
     if text.trim_start().starts_with('<') {
-        return Err("GitHub API zwróciło HTML zamiast JSON.".to_owned());
+        return Err("GitHub API returned HTML instead of JSON.".to_owned());
     }
     let release: GithubRelease =
         serde_json::from_str(text).map_err(|err| format!("Invalid GitHub release JSON: {err}"))?;
@@ -277,9 +277,9 @@ pub fn fetch_latest_release_from(
     }
     let text = response
         .text()
-        .map_err(|err| format!("Nie można odczytać odpowiedzi GitHub: {err}"))?;
+        .map_err(|err| format!("Cannot read GitHub response: {err}"))?;
     if text.len() as u64 > MAX_METADATA_BYTES {
-        return Err("Odpowiedź GitHub API jest zbyt duża.".to_owned());
+        return Err("GitHub API response is too large.".to_owned());
     }
     parse_release_json(&text)
 }
@@ -408,7 +408,7 @@ pub fn select_asset<'a>(
         }
     }
     Err(format!(
-        "Wydanie {} nie zawiera paczki odpowiedniej dla {}",
+        "Release {} has no package for {}",
         release.tag,
         method.label()
     ))
@@ -448,13 +448,13 @@ pub fn parse_sha256sums(text: &str) -> BTreeMap<String, String> {
 
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file =
-        File::open(path).map_err(|err| format!("Nie można otworzyć {}: {err}", path.display()))?;
+        File::open(path).map_err(|err| format!("Cannot open {}: {err}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
         let read = file
             .read(&mut buffer)
-            .map_err(|err| format!("Nie można odczytać {}: {err}", path.display()))?;
+            .map_err(|err| format!("Cannot read {}: {err}", path.display()))?;
         if read == 0 {
             break;
         }
@@ -470,12 +470,12 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 pub fn verify_sha256(path: &Path, expected: &str) -> Result<String, String> {
     let expected = expected.trim().to_ascii_lowercase();
     if expected.len() != 64 || !expected.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("Nieprawidłowy format sumy SHA-256.".to_owned());
+        return Err("Invalid SHA-256 checksum format.".to_owned());
     }
     let actual = sha256_file(path)?;
     if actual != expected {
         return Err(format!(
-            "SHA-256 nie zgadza się dla {} (oczekiwano {expected}, otrzymano {actual})",
+            "SHA-256 mismatch for {} (expected {expected}, got {actual})",
             path.display()
         ));
     }
@@ -491,7 +491,7 @@ pub fn verify_checksum_signature(
     let pid = std::process::id();
     let key_path = std::env::temp_dir().join(format!("ak820-release-key-{pid}.pem"));
     fs::write(&key_path, public_key_pem)
-        .map_err(|err| format!("Nie można zapisać klucza publicznego: {err}"))?;
+        .map_err(|err| format!("Cannot write public key: {err}"))?;
     let output = Command::new("openssl")
         .arg("pkeyutl")
         .arg("-verify")
@@ -508,11 +508,11 @@ pub fn verify_checksum_signature(
     match output {
         Ok(output) if output.status.success() => Ok(()),
         Ok(output) => Err(format!(
-            "Podpis SHA256SUMS jest nieprawidłowy: {}",
+            "SHA256SUMS signature is invalid: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )),
         Err(err) => Err(format!(
-            "Nie można uruchomić openssl do weryfikacji podpisu: {err}"
+            "Cannot run openssl for signature verification: {err}"
         )),
     }
 }
@@ -526,39 +526,39 @@ fn download_file(
     let mut response = client
         .get(url)
         .send()
-        .map_err(|err| format!("Nie można pobrać {url}: {err}"))?;
+        .map_err(|err| format!("Cannot download {url}: {err}"))?;
     if !response.status().is_success() {
         return Err(format!("HTTP {} przy pobieraniu {url}", response.status()));
     }
     if let Some(length) = response.content_length() {
         if length > limit {
             return Err(format!(
-                "Plik {url} jest zbyt duży ({length} B, limit {limit} B)"
+                "File {url} is too large ({length} B, limit {limit} B)"
             ));
         }
     }
-    let mut file = File::create(dest)
-        .map_err(|err| format!("Nie można utworzyć {}: {err}", dest.display()))?;
+    let mut file =
+        File::create(dest).map_err(|err| format!("Cannot create {}: {err}", dest.display()))?;
     let mut written = 0u64;
     let mut buffer = [0u8; 64 * 1024];
     loop {
         let read = response
             .read(&mut buffer)
-            .map_err(|err| format!("Błąd pobierania {url}: {err}"))?;
+            .map_err(|err| format!("Download error for {url}: {err}"))?;
         if read == 0 {
             break;
         }
         written += read as u64;
         if written > limit {
-            return Err(format!("Plik {url} przekroczył limit rozmiaru."));
+            return Err(format!("File {url} exceeded the size limit."));
         }
         file.write_all(&buffer[..read])
-            .map_err(|err| format!("Nie można zapisać {}: {err}", dest.display()))?;
+            .map_err(|err| format!("Cannot save {}: {err}", dest.display()))?;
     }
     file.flush()
-        .map_err(|err| format!("Nie można zapisać {}: {err}", dest.display()))?;
+        .map_err(|err| format!("Cannot save {}: {err}", dest.display()))?;
     if written == 0 {
-        return Err(format!("Pobrany plik {url} jest pusty."));
+        return Err(format!("Downloaded file {url} is empty."));
     }
     Ok(())
 }
@@ -594,20 +594,20 @@ pub fn download_release(
     progress: &mut dyn FnMut(&str),
 ) -> Result<DownloadedRelease, String> {
     fs::create_dir_all(cache_dir)
-        .map_err(|err| format!("Nie można utworzyć {}: {err}", cache_dir.display()))?;
-    progress("Pobieranie SHA256SUMS…");
+        .map_err(|err| format!("Cannot create {}: {err}", cache_dir.display()))?;
+    progress("Downloading SHA256SUMS…");
     let sums_asset = release
         .asset(CHECKSUMS_NAME)
-        .ok_or("Wydanie nie zawiera pliku SHA256SUMS — odmawiam instalacji.")?;
+        .ok_or("Release does not contain SHA256SUMS — refusing installation.")?;
     let sums_path = cache_dir.join(CHECKSUMS_NAME);
     download_file(client, &sums_asset.url, &sums_path, MAX_METADATA_BYTES)?;
-    let sums_text = fs::read_to_string(&sums_path)
-        .map_err(|err| format!("Nie można odczytać SHA256SUMS: {err}"))?;
+    let sums_text =
+        fs::read_to_string(&sums_path).map_err(|err| format!("Cannot read SHA256SUMS: {err}"))?;
     let checksums = parse_sha256sums(&sums_text);
 
     let mut signature_verified = false;
     if let Some(sig_asset) = release.asset(CHECKSUMS_SIG_NAME) {
-        progress("Weryfikacja podpisu Ed25519…");
+        progress("Verifying Ed25519 signature…");
         let sig_path = cache_dir.join(CHECKSUMS_SIG_NAME);
         download_file(client, &sig_asset.url, &sig_path, MAX_METADATA_BYTES)?;
         verify_checksum_signature(&sums_path, &sig_path, RELEASE_SIGNING_PUBLIC_KEY)?;
@@ -616,22 +616,22 @@ pub fn download_release(
 
     let expected = checksums.get(&asset.name).ok_or_else(|| {
         format!(
-            "Brak {} w SHA256SUMS — nie można zweryfikować paczki.",
+            "{} is missing from SHA256SUMS — cannot verify package.",
             asset.name
         )
     })?;
     let asset_path = cache_dir.join(&asset.name);
-    progress("Pobieranie paczki aktualizacji…");
+    progress("Downloading update package…");
     download_file(client, &asset.url, &asset_path, MAX_ASSET_BYTES)?;
-    progress("Weryfikacja SHA-256…");
+    progress("Verifying SHA-256…");
     let checksum = verify_sha256(&asset_path, expected)?;
     if let Some(size) = (asset.size > 0).then_some(asset.size) {
         let actual = fs::metadata(&asset_path)
-            .map_err(|err| format!("Brak metadanych pobranego pliku: {err}"))?
+            .map_err(|err| format!("Downloaded file has no metadata: {err}"))?
             .len();
         if actual != size {
             return Err(format!(
-                "Rozmiar paczki nie zgadza się (oczekiwano {size}, otrzymano {actual})."
+                "Package size mismatch (expected {size}, got {actual})."
             ));
         }
     }
@@ -651,7 +651,7 @@ fn atomic_replace_file(source: &Path, target: &Path) -> Result<(), String> {
     };
     let parent = target
         .parent()
-        .ok_or_else(|| format!("Brak katalogu docelowego dla {}", target.display()))?;
+        .ok_or_else(|| format!("No target directory for {}", target.display()))?;
     if !parent.is_dir() {
         return Err(format!("Katalog {} nie istnieje.", parent.display()));
     }
@@ -660,13 +660,12 @@ fn atomic_replace_file(source: &Path, target: &Path) -> Result<(), String> {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "ak820-linux".to_owned());
     let staged = parent.join(format!(".{file_name}.update-{}.tmp", std::process::id()));
-    fs::copy(source, &staged)
-        .map_err(|err| format!("Nie można zapisać {}: {err}", staged.display()))?;
+    fs::copy(source, &staged).map_err(|err| format!("Cannot save {}: {err}", staged.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
-            .map_err(|err| format!("Nie można ustawić uprawnień: {err}"))?;
+            .map_err(|err| format!("Cannot set permissions: {err}"))?;
     }
     if let Ok(file) = File::open(&staged) {
         let _ = file.sync_all();
@@ -678,7 +677,7 @@ fn atomic_replace_file(source: &Path, target: &Path) -> Result<(), String> {
     if let Err(err) = fs::rename(&staged, &target) {
         let _ = fs::remove_file(&staged);
         return Err(format!(
-            "Nie można atomowo podmienić {}: {err}",
+            "Cannot atomically replace {}: {err}",
             target.display()
         ));
     }
@@ -704,22 +703,22 @@ fn extract_binary_from_tarball(tarball: &Path, cache_dir: &Path) -> Result<PathB
     let extract_dir = cache_dir.join(format!("extract-{}", std::process::id()));
     let _ = fs::remove_dir_all(&extract_dir);
     fs::create_dir_all(&extract_dir)
-        .map_err(|err| format!("Nie można utworzyć {}: {err}", extract_dir.display()))?;
+        .map_err(|err| format!("Cannot create {}: {err}", extract_dir.display()))?;
     let status = Command::new("tar")
         .arg("-xzf")
         .arg(tarball)
         .arg("-C")
         .arg(&extract_dir)
         .status()
-        .map_err(|err| format!("Nie można uruchomić tar: {err}"))?;
+        .map_err(|err| format!("Cannot run tar: {err}"))?;
     if !status.success() {
-        return Err("Nie udało się rozpakować archiwum tar.gz.".to_owned());
+        return Err("Failed to extract tar.gz archive.".to_owned());
     }
     let binary =
         find_named_binary(&extract_dir).ok_or("Archiwum nie zawiera pliku usr/bin/ak820-linux.")?;
-    let bytes = fs::read(&binary).map_err(|err| format!("Nie można odczytać binarki: {err}"))?;
+    let bytes = fs::read(&binary).map_err(|err| format!("Cannot read binary: {err}"))?;
     if bytes.len() < 4 || &bytes[..4] != b"\x7fELF" {
-        return Err("Rozpakowany plik nie jest binarką ELF.".to_owned());
+        return Err("Extracted file is not an ELF binary.".to_owned());
     }
     Ok(binary)
 }
@@ -734,11 +733,11 @@ fn run_pkexec(args: &[&std::ffi::OsStr]) -> Result<(), String> {
     let status = Command::new("pkexec")
         .args(args)
         .status()
-        .map_err(|err| format!("Nie można uruchomić pkexec: {err}"))?;
+        .map_err(|err| format!("Cannot run pkexec: {err}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("pkexec zakończył się kodem {:?}", status.code()))
+        Err(format!("pkexec exited with code {:?}", status.code()))
     }
 }
 
@@ -759,7 +758,7 @@ fn install_package(
         return local_fallback(
             download,
             format!(
-                "Wydanie nie miało podpisu SHA256SUMS.sig; paczka została tylko zweryfikowana SHA-256. {manual_command}"
+                "Release had no SHA256SUMS.sig signature; package was verified with SHA-256 only. {manual_command}"
             ),
         );
     }
@@ -774,7 +773,7 @@ fn install_package(
     local_fallback(
         download,
         format!(
-            "Nie udało się zainstalować przez pkexec ({manager}). Paczka pobrana do {} — zainstaluj ręcznie: {manual_command}",
+            "pkexec installation failed ({manager}). Package downloaded to {} — install manually: {manual_command}",
             download.asset_path.display()
         ),
     )
@@ -824,7 +823,7 @@ pub fn perform_update(
             Ok(install_package(&download, "dnf", args, manual))
         }
         InstallMethod::AppImage(target) => {
-            progress("Instalowanie nowej wersji aplikacji…");
+            progress("Installing the new application version…");
             let source = if download.asset_name.ends_with(".AppImage") {
                 download.asset_path.clone()
             } else {
@@ -833,7 +832,7 @@ pub fn perform_update(
             install_binary_with_fallback(&source, target, &download)
         }
         InstallMethod::Manual(target) => {
-            progress("Instalowanie nowej binarki…");
+            progress("Installing the new binary…");
             let source = if download.asset_name.ends_with(".tar.gz") {
                 extract_binary_from_tarball(&download.asset_path, &cache_dir)?
             } else {
@@ -842,11 +841,11 @@ pub fn perform_update(
             install_binary_with_fallback(&source, target, &download)
         }
         InstallMethod::DevBuild => {
-            progress("Instalowanie nowej binarki…");
+            progress("Installing the new binary…");
             let source = extract_binary_from_tarball(&download.asset_path, &cache_dir)?;
             let local_bin = std::env::var_os("HOME")
                 .map(|home| PathBuf::from(home).join(".local/bin/ak820-linux"))
-                .ok_or("Brak katalogu domowego dla instalacji lokalnej.")?;
+                .ok_or("No home directory for local installation.")?;
             if fs::create_dir_all(local_bin.parent().unwrap_or(Path::new("."))).is_ok()
                 && atomic_replace_file(&source, &local_bin).is_ok()
             {
@@ -857,7 +856,7 @@ pub fn perform_update(
                 Ok(local_fallback(
                     &download,
                     format!(
-                        "Pobrano i zweryfikowano {} (SHA-256 {}). Rozpakowana binarka nie mogła zostać zainstalowana w ~/.local/bin.",
+                        "Downloaded and verified {} (SHA-256 {}). Extracted binary could not be installed into ~/.local/bin.",
                         download.asset_path.display(),
                         download.checksum
                     ),
@@ -880,7 +879,7 @@ fn install_binary_with_fallback(
     if pkexec_available() {
         let staged =
             std::env::temp_dir().join(format!("ak820-linux-update-{}-bin", std::process::id()));
-        fs::copy(source, &staged).map_err(|err| format!("Nie można przygotować binarki: {err}"))?;
+        fs::copy(source, &staged).map_err(|err| format!("Cannot prepare binary: {err}"))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -905,14 +904,14 @@ fn install_binary_with_fallback(
     }
     let local_bin = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".local/bin/ak820-linux"))
-        .ok_or("Brak katalogu domowego dla instalacji lokalnej.")?;
+        .ok_or("No home directory for local installation.")?;
     if fs::create_dir_all(local_bin.parent().unwrap_or(Path::new("."))).is_ok()
         && atomic_replace_file(source, &local_bin).is_ok()
     {
         return Ok(InstallOutcome::ManualDownload {
             path: local_bin.clone(),
             instructions: format!(
-                "Brak uprawnień do {}; zainstalowano lokalnie w {}. Uruchom ponownie z tej ścieżki lub skopiuj ją do /usr/bin.",
+                "No permissions for {}; installed locally at {}. Restart from that path or copy it to /usr/bin.",
                 target.display(),
                 local_bin.display()
             ),
@@ -921,7 +920,7 @@ fn install_binary_with_fallback(
     Ok(InstallOutcome::ManualDownload {
         path: download.asset_path.clone(),
         instructions: format!(
-            "Nie udało się podmienić {}. Zweryfikowana paczka: {} (SHA-256 {})",
+            "Failed to replace {}. Verified package: {} (SHA-256 {})",
             target.display(),
             download.asset_path.display(),
             download.checksum

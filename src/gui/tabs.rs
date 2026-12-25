@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Stroke};
 
-use crate::autostart;
 use crate::device;
 use crate::lighting;
 use crate::model;
@@ -14,6 +13,7 @@ use crate::settings::KeyboardLanguage;
 use crate::update::{self, InstallOutcome};
 
 use super::color_picker::full_picker;
+use super::i18n::{tr, trf};
 use super::keyboard::{self, KeyboardRender};
 use super::theme::*;
 use super::{GuiApp, Tab, APP_VERSION};
@@ -29,14 +29,15 @@ impl GuiApp {
     }
 
     pub(super) fn show_dump(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         if let Some(dump) = self.last_dump.clone() {
             ui.add_space(8.0);
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    card_title(ui, "Podgląd ramek (dry-run)");
-                    if secondary_button(ui, "Kopiuj ramki").clicked() {
+                    card_title(ui, tr!(lang, "Dry-run frame preview"));
+                    if secondary_button(ui, tr!(lang, "Copy frames")).clicked() {
                         ui.ctx().copy_text(dump.clone());
-                        self.set_status("Skopiowano ramki do schowka.");
+                        self.set_status(tr!(lang, "Frames copied to clipboard."));
                     }
                 });
                 ui.add_space(4.0);
@@ -46,10 +47,14 @@ impl GuiApp {
     }
 
     pub fn tab_overview(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         self.tab_heading(
             ui,
-            "Przegląd",
-            "Ajazz AK820 Pro — status połączenia, szybkie przełączniki i synchronizacja zegara TFT.",
+            tr!(lang, "Overview"),
+            tr!(
+                lang,
+                "Connection status, quick controls and TFT clock synchronization."
+            ),
         );
         let connected = self.is_connected();
         let mode_label = self.connection_mode();
@@ -60,13 +65,13 @@ impl GuiApp {
         ui.columns(2, |cols| {
             card(&mut cols[0], |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    section_title(ui, "Urządzenie");
+                    section_title(ui, tr!(lang, "Device"));
                     status_pill(
                         ui,
                         if connected {
-                            "Połączono"
+                            tr!(lang, "Connected")
                         } else {
-                            "Nie wykryto"
+                            tr!(lang, "Not detected")
                         },
                         connected,
                     );
@@ -80,39 +85,45 @@ impl GuiApp {
                 );
                 muted_label(
                     ui,
-                    "75% · knob · ekran TFT 128×128 · 0C45:8009 / 800A / FDFD",
+                    tr!(
+                        lang,
+                        "75% · knob · 128×128 TFT screen · 0C45:8009 / 800A / FDFD"
+                    ),
                 );
                 ui.add_space(6.0);
                 egui::Grid::new("overview_device_grid")
                     .num_columns(2)
                     .spacing([12.0, 4.0])
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Tryb").size(12.0).color(MUTED));
+                        ui.label(RichText::new(tr!(lang, "Mode")).size(12.0).color(MUTED));
                         ui.label(
                             RichText::new(if connected {
-                                format!("{mode_label} (aktywny)")
+                                trf!(lang, "{} (active)", mode_label)
                             } else {
-                                "brak urządzenia".to_owned()
+                                tr!(lang, "No device").to_owned()
                             })
-                            .size(12.5),
+                            .size(12.5)
+                            .color(TEXT),
                         );
                         ui.end_row();
-                        ui.label(RichText::new("Profil").size(12.0).color(MUTED));
-                        ui.label(RichText::new(&selected_profile).size(12.5));
+                        ui.label(RichText::new(tr!(lang, "Profile")).size(12.0).color(MUTED));
+                        ui.label(RichText::new(&selected_profile).size(12.5).color(TEXT));
                         ui.end_row();
-                        ui.label(RichText::new("Slot TFT").size(12.0).color(MUTED));
+                        ui.label(RichText::new(tr!(lang, "TFT slot")).size(12.0).color(MUTED));
                         ui.label(
-                            RichText::new(format!(
-                                "{} · interfejsy HID: {}",
+                            RichText::new(trf!(
+                                lang,
+                                "{} · interfaces: {}",
                                 self.profile.config.tft.slot,
                                 self.interfaces.len()
                             ))
-                            .size(12.5),
+                            .size(12.5)
+                            .color(TEXT),
                         );
                         ui.end_row();
-                        ui.label(RichText::new("Bateria").size(12.0).color(MUTED));
+                        ui.label(RichText::new(tr!(lang, "Battery")).size(12.0).color(MUTED));
                         ui.label(
-                            RichText::new("brak danych (HID nie raportuje poziomu)")
+                            RichText::new(tr!(lang, "No data (HID does not report battery level)"))
                                 .size(12.0)
                                 .color(MUTED),
                         );
@@ -122,27 +133,30 @@ impl GuiApp {
                     ui.add_space(4.0);
                     muted_label(
                         ui,
-                        "Podłącz klawiaturę kablem USB lub odbiornikiem 2.4 GHz (reguła udev).",
+                        tr!(
+                            lang,
+                            "Connect the keyboard via USB cable or the 2.4 GHz dongle (udev rule)."
+                        ),
                     );
                 }
             });
 
             card(&mut cols[1], |ui| {
-                section_title(ui, "Szybkie akcje");
+                section_title(ui, tr!(lang, "Quick actions"));
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    if primary_button(ui, "Synchronizuj czas teraz").clicked() {
+                    if primary_button(ui, tr!(lang, "Sync time now")).clicked() {
                         self.sync_time_now();
                     }
-                    if secondary_button(ui, "Odśwież").clicked() {
+                    if secondary_button(ui, tr!(lang, "Refresh")).clicked() {
                         self.refresh_devices();
                         self.refresh_units();
-                        self.set_status("Odświeżono urządzenia i usługi.");
+                        self.set_status(tr!(lang, "Devices and services refreshed."));
                     }
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label("Profil:");
+                    ui.label(tr!(lang, "Profile:"));
                     egui::ComboBox::from_id_salt("quick_profile")
                         .selected_text(selected_profile.clone())
                         .width(150.0)
@@ -159,27 +173,30 @@ impl GuiApp {
                 });
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Jasność").size(12.5));
+                    ui.label(RichText::new(tr!(lang, "Brightness")).size(12.5));
                     modern_slider_u8(ui, &mut self.profile.config.brightness, 0..=5, 150.0);
-                    slider_value(ui, format!("{}/5", self.profile.config.brightness));
+                    slider_value(ui, trf!(lang, "{} / 5", self.profile.config.brightness));
                 });
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Efekt").size(12.5));
-                    let current =
-                        protocol::light_mode_name(self.profile.config.rgb_mode).unwrap_or("?");
+                    ui.label(RichText::new(tr!(lang, "Effect")).size(12.5));
+                    let current = lighting::mode_name(self.profile.config.rgb_mode);
                     egui::ComboBox::from_id_salt("quick_mode")
-                        .selected_text(format!("{:02} — {current}", self.profile.config.rgb_mode))
+                        .selected_text(format!(
+                            "{:02} — {}",
+                            self.profile.config.rgb_mode,
+                            tr!(lang, current)
+                        ))
                         .width(170.0)
                         .show_ui(ui, |ui| {
                             for (id, name) in LIGHT_MODES.iter().enumerate() {
                                 ui.selectable_value(
                                     &mut self.profile.config.rgb_mode,
                                     id as u8,
-                                    format!("{id:02} — {name}"),
+                                    format!("{id:02} — {}", tr!(lang, *name)),
                                 );
                             }
                         });
-                    if secondary_button(ui, "Zastosuj").clicked() {
+                    if secondary_button(ui, tr!(lang, "Apply")).clicked() {
                         apply_lighting = true;
                     }
                 });
@@ -196,18 +213,19 @@ impl GuiApp {
         ui.add_space(10.0);
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Synchronizacja zegara");
+                section_title(ui, tr!(lang, "Clock synchronization"));
                 let ok = self.timer.is_enabled() && self.timer.is_active();
                 status_pill(
                     ui,
-                    &format!(
+                    &trf!(
+                        lang,
                         "ak820-sync.timer: {}",
                         if ok {
-                            "aktywny"
+                            tr!(lang, "active")
                         } else if !self.timer.is_enabled() {
-                            "wyłączony"
+                            tr!(lang, "disabled")
                         } else {
-                            "nieaktywny"
+                            tr!(lang, "inactive")
                         }
                     ),
                     ok,
@@ -215,27 +233,27 @@ impl GuiApp {
             });
             ui.add_space(4.0);
             ui.label(
-                RichText::new(
-                    "Synchronizacja przy uruchomieniu (timer oneshot 5 s po starcie sesji) i po \
-                     podłączeniu klawiatury (udev). Zegar RTC w klawiaturze sam odlicza czas.",
-                )
+                RichText::new(tr!(
+                    lang,
+                    "Clock sync at session startup (oneshot timer 5 s after login) and when the keyboard is plugged in (udev). The keyboard RTC keeps time on its own."
+                ))
                 .size(12.0)
                 .color(MUTED),
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                if primary_button(ui, "Synchronizuj czas teraz").clicked() {
+                if primary_button(ui, tr!(lang, "Sync time now")).clicked() {
                     self.sync_time_now();
                 }
-                if secondary_button(ui, "Włącz timer").clicked() {
+                if secondary_button(ui, tr!(lang, "Enable timer")).clicked() {
                     self.enable_timer();
                 }
-                if secondary_button(ui, "Wyłącz timer").clicked() {
+                if secondary_button(ui, tr!(lang, "Disable timer")).clicked() {
                     self.disable_timer();
                 }
-                if secondary_button(ui, "Odśwież status").clicked() {
+                if secondary_button(ui, tr!(lang, "Refresh status")).clicked() {
                     self.refresh_units();
-                    self.set_status("Odświeżono status usług systemd --user.");
+                    self.set_status(tr!(lang, "systemd --user service status refreshed."));
                 }
             });
         });
@@ -243,19 +261,19 @@ impl GuiApp {
         ui.add_space(10.0);
         let mut go_tab: Option<Tab> = None;
         card(ui, |ui| {
-            section_title(ui, "Skróty");
+            section_title(ui, tr!(lang, "Shortcuts"));
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 for (tab, description) in [
-                    (Tab::Lighting, "Efekty RGB i kierunki"),
-                    (Tab::PerKey, "Kolory pojedynczych klawiszy"),
-                    (Tab::Keys, "Remapowanie i makra"),
-                    (Tab::Tft, "Edytor PNG/GIF 128×128"),
-                    (Tab::Settings, "Urządzenie, aplikacja, profile"),
-                    (Tab::Diagnostics, "HID, ramki i testy"),
-                    (Tab::About, "Wersja i aktualizacje"),
+                    (Tab::Lighting, tr!(lang, "RGB effects and directions")),
+                    (Tab::PerKey, tr!(lang, "Per-key colours")),
+                    (Tab::Keys, tr!(lang, "Remapping and macros")),
+                    (Tab::Tft, tr!(lang, "128×128 PNG/GIF editor")),
+                    (Tab::Settings, tr!(lang, "Device, application, profiles")),
+                    (Tab::Diagnostics, tr!(lang, "HID, frames and tests")),
+                    (Tab::About, tr!(lang, "Version and updates")),
                 ] {
-                    let label = format!("{} — {}", tab.label(), description);
+                    let label = format!("{} — {}", tab.label(lang), description);
                     if secondary_button(ui, &label).clicked() {
                         go_tab = Some(tab);
                     }
@@ -269,10 +287,14 @@ impl GuiApp {
     }
 
     pub fn tab_lighting(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         self.tab_heading(
             ui,
-            "Podświetlenie",
-            "Podgląd na żywo, wszystkie tryby efektów, kolor (Colorful / jeden kolor) i Lighting Direction.",
+            tr!(lang, "Lighting"),
+            tr!(
+                lang,
+                "Live preview, all effects, colour (Colorful / single colour) and lighting direction."
+            ),
         );
         self.sync_lighting_color_state();
         let ctx = ui.ctx().clone();
@@ -308,9 +330,15 @@ impl GuiApp {
             self.preview_pulse_started = None;
             None
         };
+        // Prefer real colours read from the keyboard (Device -> Host, ~6 Hz);
+        // otherwise simulate from calibrated palettes (bundle GIF previews).
+        let live = self.live_colors();
         let mut colors = BTreeMap::new();
         for (index, id) in ids.iter().enumerate() {
-            let raw = if let Some(over) = self
+            let live_rgb = live.as_ref().and_then(|map| map.get(*id).copied());
+            let raw = if let Some(rgb) = live_rgb {
+                rgb
+            } else if let Some(over) = self
                 .profile
                 .per_key_rgb
                 .get(*id)
@@ -324,7 +352,7 @@ impl GuiApp {
                     pulse,
                 )
             };
-            let shown = if self.settings.preview_corrected {
+            let shown = if self.settings.preview_corrected && live_rgb.is_none() {
                 self.settings.rgb_correction.apply(raw)
             } else {
                 raw
@@ -335,7 +363,7 @@ impl GuiApp {
             );
         }
         let animated = mode != 0 && mode != 1;
-        if animated {
+        if animated || live.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
         }
         let now = DateTime::now_local();
@@ -345,10 +373,10 @@ impl GuiApp {
         let empty_selected = BTreeSet::new();
 
         let available = ui.available_width();
-        let left_w = 214.0;
-        let right_w = 286.0;
+        let left_w = 200.0;
+        let right_w = 300.0;
         let gap = 10.0;
-        let center_w = (available - left_w - right_w - gap * 2.0).max(360.0);
+        let center_w = (available - left_w - right_w - gap * 2.0).max(380.0);
 
         let mut new_mode: Option<u8> = None;
         let mut apply = false;
@@ -356,20 +384,22 @@ impl GuiApp {
         let mut settings_changed = false;
         let mut clicked_key: Option<String> = None;
         let mut color_mode_click: Option<u8> = None;
+        let supports_single = protocol::light_mode_supports_single(mode);
 
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             // ----- Left: mode catalogue -----
             ui.vertical(|ui| {
                 ui.set_width(left_w);
                 ui.set_max_width(left_w);
                 ui.set_width(left_w);
                 card(ui, |ui| {
-                    section_title(ui, "Tryby efektów");
+                    section_title(ui, tr!(lang, "Effect modes"));
                     ui.add_space(4.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (index, name) in LIGHT_MODES.iter().enumerate() {
                         let id = index as u8;
-                        if mode_item(ui, id, name, mode == id) {
+                        if mode_item(ui, id, tr!(lang, *name), mode == id) {
                             new_mode = Some(id);
                         }
                     }
@@ -383,13 +413,18 @@ impl GuiApp {
                 ui.set_width(center_w);
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        section_title(ui, "Podgląd na żywo");
+                        section_title(ui, tr!(lang, "Live preview"));
                         if reactive {
-                            badge(ui, "Tryb reaktywny — kliknij klawisz", ACCENT);
+                            badge(ui, tr!(lang, "Reactive mode — click a key"), ACCENT);
                         } else if animated {
-                            badge(ui, "Animacja", OK);
+                            badge(ui, tr!(lang, "Animated"), OK);
                         } else {
-                            badge(ui, "Statyczny", MUTED);
+                            badge(ui, tr!(lang, "Static"), MUTED);
+                        }
+                        if live.is_some() {
+                            badge(ui, tr!(lang, "Live from keyboard"), OK);
+                        } else {
+                            badge(ui, tr!(lang, "Calibrated palette"), MUTED);
                         }
                     });
                     ui.add_space(4.0);
@@ -398,7 +433,7 @@ impl GuiApp {
                         badges: &empty_badges,
                         changed: &empty_changed,
                         selected: &empty_selected,
-                        interactive: reactive,
+                        interactive: reactive && live.is_none(),
                         screen_texture: None,
                         screen_text: &clock_text,
                     };
@@ -410,18 +445,19 @@ impl GuiApp {
                     }
                     ui.add_space(6.0);
                     let direction_text = match protocol::direction_arrow(mode, direction) {
-                        Some(protocol::DirectionArrow::Left) => "< lewo",
-                        Some(protocol::DirectionArrow::Right) => "> prawo",
-                        Some(protocol::DirectionArrow::Up) => "^ góra",
-                        Some(protocol::DirectionArrow::Down) => "v dół",
-                        None => "— (tryb bez kierunku)",
+                        Some(protocol::DirectionArrow::Left) => tr!(lang, "< left"),
+                        Some(protocol::DirectionArrow::Right) => tr!(lang, "> right"),
+                        Some(protocol::DirectionArrow::Up) => tr!(lang, "^ up"),
+                        Some(protocol::DirectionArrow::Down) => tr!(lang, "v down"),
+                        None => tr!(lang, "— (mode without direction)"),
                     };
                     ui.label(
-                        RichText::new(format!(
-                            "{} · tryb {:02} ({}) · jasność {}/5 · prędkość {}/5 · kierunek {}",
+                        RichText::new(trf!(
+                            lang,
+                            "{} · mode {} ({}) · brightness {}/5 · speed {}/5 · direction {}",
                             self.settings.active_profile,
-                            mode,
-                            lighting::mode_name(mode),
+                            format!("{mode:02}"),
+                            tr!(lang, lighting::mode_name(mode)),
                             brightness,
                             speed,
                             direction_text
@@ -431,73 +467,119 @@ impl GuiApp {
                     );
                     muted_label(
                         ui,
-                        if self.settings.preview_corrected {
-                            "Podgląd skorygowany (white balance + gamma)."
+                        if live.is_some() {
+                            tr!(lang, "Live from keyboard")
+                        } else if self.settings.preview_corrected {
+                            tr!(lang, "Corrected preview (white balance + gamma).")
                         } else {
-                            "Podgląd surowy. Kolory per-key nadpisują podgląd dla zapisanych klawiszy."
+                            tr!(
+                                lang,
+                                "Raw preview. Per-key colours override the preview for saved keys."
+                            )
                         },
                     );
                 });
             });
             ui.add_space(gap);
-            // ----- Right: parameters -----
+            // ----- Right: parameters (fits 1260x840 with padding) -----
             ui.vertical(|ui| {
                 ui.set_width(right_w);
                 ui.set_max_width(right_w);
                 ui.set_width(right_w);
                 card(ui, |ui| {
-                    section_title(ui, "Parametry");
+                    section_title(ui, tr!(lang, "Parameters"));
                     ui.add_space(5.0);
                     ui.label(
-                        RichText::new(format!(
-                            "Efekt: {:02} — {}",
-                            self.profile.config.rgb_mode,
-                            lighting::mode_name(self.profile.config.rgb_mode)
+                        RichText::new(trf!(
+                            lang,
+                            "Effect: {} — {}",
+                            format!("{:02}", self.profile.config.rgb_mode),
+                            tr!(lang, lighting::mode_name(self.profile.config.rgb_mode))
                         ))
                         .size(12.5)
                         .color(TEXT),
                     );
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Jasność").size(12.0).color(MUTED));
+                        ui.set_width(ui.available_width());
+                        ui.add_sized(
+                            [64.0, 20.0],
+                            egui::Label::new(
+                                RichText::new(tr!(lang, "Brightness"))
+                                    .size(12.0)
+                                    .color(MUTED),
+                            ),
+                        );
+                        let slider_w = (ui.available_width() - 46.0).max(84.0);
                         modern_slider_u8(
                             ui,
                             &mut self.profile.config.brightness,
                             0..=5,
-                            168.0,
+                            slider_w,
                         );
-                        slider_value(ui, format!("{}/5", self.profile.config.brightness));
+                        slider_value(
+                            ui,
+                            format!("{}/5", self.profile.config.brightness),
+                        );
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Prędkość").size(12.0).color(MUTED));
+                        ui.set_width(ui.available_width());
+                        ui.add_sized(
+                            [64.0, 20.0],
+                            egui::Label::new(
+                                RichText::new(tr!(lang, "Speed")).size(12.0).color(MUTED),
+                            ),
+                        );
+                        let slider_w = (ui.available_width() - 46.0).max(84.0);
                         let mut speed_value = self.profile.config.speed.clamp(1, 5);
-                        if modern_slider_u8(ui, &mut speed_value, 1..=5, 168.0).changed() {
+                        if modern_slider_u8(ui, &mut speed_value, 1..=5, slider_w).changed() {
                             self.profile.config.speed = speed_value;
                         }
                         slider_value(ui, format!("{}/5", speed_value));
                     });
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Tryb koloru").size(12.0).color(MUTED));
+                    ui.label(
+                        RichText::new(tr!(lang, "Colour mode"))
+                            .size(12.0)
+                            .color(MUTED),
+                    );
                     ui.horizontal(|ui| {
-                        if chip(ui, "Colorful (RGB)", color_mode == 1).clicked() {
+                        if chip(ui, tr!(lang, "Colorful (RGB)"), color_mode == 1).clicked() {
                             color_mode_click = Some(1);
                         }
-                        if chip(ui, "Jeden kolor", color_mode == 0).clicked() {
-                            color_mode_click = Some(0);
-                        }
+                        ui.add_enabled_ui(supports_single, |ui| {
+                            if chip(ui, tr!(lang, "Single color"), color_mode == 0).clicked() {
+                                color_mode_click = Some(0);
+                            }
+                        });
                     });
-                    if color_mode == 1 {
-                        muted_label(ui, "Colorful używa wielokolorowej palety efektu.");
+                    if supports_single {
+                        if color_mode == 1 {
+                            muted_label(
+                                ui,
+                                tr!(lang, "Colorful uses the multi-colour palette of the effect."),
+                            );
+                        }
+                    } else {
+                        muted_label(
+                            ui,
+                            tr!(
+                                lang,
+                                "This effect only supports Colorful (RGB). Single color is unavailable."
+                            ),
+                        );
                     }
                     ui.add_space(4.0);
                     let mut rgb = base;
                     let mut hsv = self.lighting_hsv;
                     let mut hex = self.lighting_hex.clone();
                     let mut recent = std::mem::take(&mut self.lighting_recent);
-                    let changed = full_picker(ui, &mut rgb, &mut hsv, &mut hex, &mut recent);
+                    let changed =
+                        full_picker(ui, lang, &mut rgb, &mut hsv, &mut hex, &mut recent);
                     self.lighting_recent = recent;
                     if changed {
-                        self.profile.config.rgb_color = super::color_picker::rgb_hex(rgb);
+                        self.profile.config.rgb_color =
+                            super::color_picker::rgb_hex(rgb);
                         self.lighting_hsv = hsv;
                         self.lighting_hex = hex;
                         self.lighting_last_rgb = rgb;
@@ -505,7 +587,9 @@ impl GuiApp {
                     if protocol::light_mode_supports_direction(mode) {
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new("Lighting Direction").size(12.0).color(MUTED),
+                            RichText::new(tr!(lang, "Lighting Direction"))
+                                .size(12.0)
+                                .color(MUTED),
                         );
                         ui.horizontal(|ui| {
                             let current_arrow =
@@ -513,13 +597,13 @@ impl GuiApp {
                             let arrows: [(protocol::DirectionArrow, &str); 2] =
                                 if protocol::light_mode_direction_is_vertical(mode) {
                                     [
-                                        (protocol::DirectionArrow::Up, "^ góra"),
-                                        (protocol::DirectionArrow::Down, "v dół"),
+                                        (protocol::DirectionArrow::Up, tr!(lang, "^ up")),
+                                        (protocol::DirectionArrow::Down, tr!(lang, "v down")),
                                     ]
                                 } else {
                                     [
-                                        (protocol::DirectionArrow::Left, "< lewo"),
-                                        (protocol::DirectionArrow::Right, "> prawo"),
+                                        (protocol::DirectionArrow::Left, tr!(lang, "< left")),
+                                        (protocol::DirectionArrow::Right, tr!(lang, "> right")),
                                     ]
                                 };
                             for (arrow, label) in arrows {
@@ -530,60 +614,72 @@ impl GuiApp {
                                     }
                                 }
                             }
-                            slider_value(ui, format!("0x{:02x}", self.profile.config.direction));
+                            slider_value(
+                                ui,
+                                format!("0x{:02x}", self.profile.config.direction),
+                            );
                         });
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        if primary_button(ui, "Zastosuj podświetlenie").clicked() {
+                        if primary_button(ui, tr!(lang, "Apply lighting")).clicked() {
                             apply = true;
                         }
-                        if secondary_button(ui, "Zapisz profil").clicked() {
+                        if secondary_button(ui, tr!(lang, "Save profile")).clicked() {
                             save_only = true;
                         }
                     });
                     ui.add_space(4.0);
-                    egui::CollapsingHeader::new("Korekcja podglądu (WB + gamma)")
-                        .id_salt("lighting_preview_correction")
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            if ui
-                                .checkbox(
-                                    &mut self.settings.preview_corrected,
-                                    "Pokaż podgląd skorygowany",
-                                )
-                                .changed()
-                            {
-                                settings_changed = true;
-                            }
-                            let enabled = self.settings.preview_corrected;
-                            ui.add_enabled_ui(enabled, |ui| {
-                                let corr = &mut self.settings.rgb_correction;
-                                for (label, value, range) in [
-                                    ("R gain", &mut corr.r_gain, 0.2..=2.5f32),
-                                    ("G gain", &mut corr.g_gain, 0.2..=2.5f32),
-                                    ("B gain", &mut corr.b_gain, 0.2..=2.5f32),
-                                    ("Gamma", &mut corr.gamma, 0.3..=3.0f32),
-                                ] {
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new(label).size(11.0).color(MUTED));
-                                        if modern_slider_f32(ui, value, range, 0.01, 130.0)
-                                            .changed()
-                                        {
-                                            settings_changed = true;
-                                        }
-                                        slider_value(ui, format!("{:.2}", value));
-                                    });
-                                }
-                            });
-                            if secondary_button(ui, "Reset korekcji").clicked() {
-                                self.settings.rgb_correction = lighting::RgbCorrection::default();
-                                self.settings.preview_corrected = false;
-                                settings_changed = true;
+                    egui::CollapsingHeader::new(tr!(
+                        lang,
+                        "Preview correction (WB + gamma)"
+                    ))
+                    .id_salt("lighting_preview_correction")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        if ui
+                            .checkbox(
+                                &mut self.settings.preview_corrected,
+                                tr!(lang, "Show corrected preview"),
+                            )
+                            .changed()
+                        {
+                            settings_changed = true;
+                        }
+                        let enabled = self.settings.preview_corrected;
+                        ui.add_enabled_ui(enabled, |ui| {
+                            let corr = &mut self.settings.rgb_correction;
+                            for (label, value, range) in [
+                                (tr!(lang, "R gain"), &mut corr.r_gain, 0.2..=2.5f32),
+                                (tr!(lang, "G gain"), &mut corr.g_gain, 0.2..=2.5f32),
+                                (tr!(lang, "B gain"), &mut corr.b_gain, 0.2..=2.5f32),
+                                (tr!(lang, "Gamma"), &mut corr.gamma, 0.3..=3.0f32),
+                            ] {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(label).size(11.0).color(MUTED));
+                                    if modern_slider_f32(ui, value, range, 0.01, 130.0)
+                                        .changed()
+                                    {
+                                        settings_changed = true;
+                                    }
+                                    slider_value(ui, format!("{:.2}", value));
+                                });
                             }
                         });
+                        if secondary_button(ui, tr!(lang, "Reset correction")).clicked() {
+                            self.settings.rgb_correction = lighting::RgbCorrection::default();
+                            self.settings.preview_corrected = false;
+                            settings_changed = true;
+                        }
+                    });
                     if self.settings.preview_corrected {
-                        muted_label(ui, "Symulacja koloru diod SMD — nie zmienia ramek HID.");
+                        muted_label(
+                            ui,
+                            tr!(
+                                lang,
+                                "SMD LED colour simulation — does not change HID frames."
+                            ),
+                        );
                     }
                 });
             });
@@ -591,6 +687,9 @@ impl GuiApp {
 
         if let Some(mode) = new_mode {
             self.profile.config.rgb_mode = mode;
+            if !protocol::light_mode_supports_single(mode) {
+                self.profile.config.rgb_color_mode = 1;
+            }
             if protocol::light_mode_supports_direction(mode) {
                 let direction = self.profile.config.direction;
                 let valid = if protocol::light_mode_direction_is_vertical(mode) {
@@ -607,7 +706,9 @@ impl GuiApp {
             }
         }
         if let Some(mode) = color_mode_click {
-            self.profile.config.rgb_color_mode = mode;
+            if protocol::light_mode_supports_single(self.profile.config.rgb_mode) || mode == 1 {
+                self.profile.config.rgb_color_mode = mode;
+            }
         }
         if let Some(clicked) = clicked_key {
             if let Some((x, y)) = positions.get(clicked.as_str()).copied() {
@@ -622,16 +723,21 @@ impl GuiApp {
         if apply {
             self.apply_lighting();
         } else if save_only {
-            self.save_profile("Zapisano profil");
+            self.save_profile(tr!(lang, "Saved profile"));
         }
         self.show_dump(ui);
     }
 
     pub fn tab_settings(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
+        let language_before = lang;
         self.tab_heading(
             ui,
-            "Ustawienia",
-            "Karty Urządzenie, Aplikacja i Profile — Sleep Time, Debounce, Win Lock, tray, autostart i import/eksport JSON.",
+            tr!(lang, "Settings"),
+            tr!(
+                lang,
+                "Device, Application and Profiles — Sleep Time, Debounce, Win Lock, tray, autostart and JSON import/export."
+            ),
         );
         let mut add_profile = false;
         let mut switch_to: Option<String> = None;
@@ -648,37 +754,30 @@ impl GuiApp {
         let mut reset_hw = false;
 
         ui.columns(2, |cols| {
-            // ----- Left column: device + app -----
+            // ----- Left column: device -----
             card(&mut cols[0], |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    section_title(ui, "Urządzenie");
-                    hid_confirmed_badge(ui);
-                });
-                muted_label(
-                    ui,
-                    "Win lock: 0x18->0x17->0x02; Sleep/Key Response: 0x18->0x17->data->0x02 (payload[6]=Sleep, payload[8]=Key Response).",
-                );
+                section_title(ui, tr!(lang, "Device"));
                 ui.add_space(5.0);
                 egui::Grid::new("device_settings_grid")
                     .num_columns(2)
                     .spacing([12.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("Sleep Time:");
+                        ui.label(RichText::new(tr!(lang, "Sleep Time:")).color(TEXT));
                         egui::ComboBox::from_id_salt("sleep_time_option")
                             .selected_text(match self.settings.sleep_time_option {
-                                protocol::SLEEP_OPTION_OFF => "No Sleep",
-                                protocol::SLEEP_OPTION_1_MIN => "1 min",
-                                protocol::SLEEP_OPTION_5_MIN => "5 min",
-                                protocol::SLEEP_OPTION_30_MIN => "30 min",
-                                _ => "5 min",
+                                protocol::SLEEP_OPTION_OFF => tr!(lang, "No Sleep"),
+                                protocol::SLEEP_OPTION_1_MIN => tr!(lang, "1 min"),
+                                protocol::SLEEP_OPTION_5_MIN => tr!(lang, "5 min"),
+                                protocol::SLEEP_OPTION_30_MIN => tr!(lang, "30 min"),
+                                _ => tr!(lang, "5 min"),
                             })
                             .width(140.0)
                             .show_ui(ui, |ui| {
                                 for (value, label) in [
-                                    (protocol::SLEEP_OPTION_OFF, "No Sleep"),
-                                    (protocol::SLEEP_OPTION_1_MIN, "1 min"),
-                                    (protocol::SLEEP_OPTION_5_MIN, "5 min"),
-                                    (protocol::SLEEP_OPTION_30_MIN, "30 min"),
+                                    (protocol::SLEEP_OPTION_OFF, tr!(lang, "No Sleep")),
+                                    (protocol::SLEEP_OPTION_1_MIN, tr!(lang, "1 min")),
+                                    (protocol::SLEEP_OPTION_5_MIN, tr!(lang, "5 min")),
+                                    (protocol::SLEEP_OPTION_30_MIN, tr!(lang, "30 min")),
                                 ] {
                                     if ui
                                         .selectable_value(
@@ -694,22 +793,18 @@ impl GuiApp {
                             });
                         ui.end_row();
 
-                        ui.label("Debounce / Key Response:");
+                        ui.label(RichText::new(tr!(lang, "Debounce / Key Response:")).color(TEXT));
                         egui::ComboBox::from_id_salt("key_response_level")
-                            .selected_text(format!(
-                                "{} Level",
-                                self.settings.key_response_level
-                            ))
+                            .selected_text(trf!(lang, "{} Level", self.settings.key_response_level))
                             .width(140.0)
                             .show_ui(ui, |ui| {
-                                for level in
-                                    protocol::KEY_RESPONSE_MIN..=protocol::KEY_RESPONSE_MAX
+                                for level in protocol::KEY_RESPONSE_MIN..=protocol::KEY_RESPONSE_MAX
                                 {
                                     if ui
                                         .selectable_value(
                                             &mut self.settings.key_response_level,
                                             level,
-                                            format!("{level} Level"),
+                                            trf!(lang, "{} Level", level),
                                         )
                                         .changed()
                                     {
@@ -719,35 +814,36 @@ impl GuiApp {
                             });
                         ui.end_row();
 
-                        ui.label("Blokada klawisza Win:");
+                        ui.label(RichText::new(tr!(lang, "Win key lock:")).color(TEXT));
                         ui.horizontal(|ui| {
                             if ui
-                                .checkbox(&mut self.settings.win_lock, "Zablokowany")
+                                .checkbox(&mut self.settings.win_lock, tr!(lang, "Locked"))
                                 .changed()
                             {
                                 hw_changed = true;
                                 send_win_lock = Some(self.settings.win_lock);
                             }
-                            muted_label(ui, "wysyłane od razu");
+                            ui.add_space(6.0);
+                            muted_label(ui, tr!(lang, "sent immediately"));
                         });
                         ui.end_row();
                     });
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    if primary_button(ui, "Wyślij Sleep + Key Response").clicked() {
+                    if primary_button(ui, tr!(lang, "Send Sleep + Key Response")).clicked() {
                         send_power_settings = true;
                     }
-                    if secondary_button(ui, "Przywróć domyślne (lokalnie)").clicked() {
+                    if secondary_button(ui, tr!(lang, "Restore defaults (locally)")).clicked() {
                         reset_hw = true;
                     }
                 });
                 ui.add_space(4.0);
-                egui::CollapsingHeader::new("Zaawansowane (lokalne — brak ramki HID)")
+                egui::CollapsingHeader::new(tr!(lang, "Advanced (local only)"))
                     .id_salt("device_advanced")
                     .default_open(false)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label("Wyłączenie podświetlenia (min):");
+                            ui.label(tr!(lang, "Backlight timeout (min):"));
                             if ui
                                 .add(
                                     egui::DragValue::new(&mut self.settings.backlight_timeout_min)
@@ -760,7 +856,7 @@ impl GuiApp {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Polling rate:");
+                            ui.label(tr!(lang, "Polling rate:"));
                             if ui
                                 .add(
                                     egui::DragValue::new(&mut self.settings.polling_rate_hz)
@@ -771,10 +867,10 @@ impl GuiApp {
                             {
                                 hw_changed = true;
                             }
-                            muted_label(ui, "brak w aplikacji Ajazz");
+                            muted_label(ui, tr!(lang, "Not sent by the application"));
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Debounce (ms):");
+                            ui.label(tr!(lang, "Debounce (ms):"));
                             if ui
                                 .add(
                                     egui::DragValue::new(&mut self.settings.debounce_ms)
@@ -790,43 +886,61 @@ impl GuiApp {
             });
 
             card(&mut cols[1], |ui| {
-                section_title(ui, "Aplikacja");
+                section_title(ui, tr!(lang, "Application"));
                 ui.add_space(4.0);
-                for (flag, label) in [
+                let checkboxes: [(usize, &'static str, bool); 5] = [
                     (
-                        &mut self.settings.close_to_tray,
-                        "X chowa do zasobnika (tray); wyjście: Zakończ lub Ctrl+Q",
+                        0,
+                        "Close to tray on X; exit: Quit or Ctrl+Q",
+                        self.settings.close_to_tray,
                     ),
                     (
-                        &mut self.settings.start_minimized,
-                        "Uruchamiaj zminimalizowane do zasobnika (--minimized)",
+                        1,
+                        "Start minimized to tray (--minimized)",
+                        self.settings.start_minimized,
                     ),
                     (
-                        &mut self.settings.autostart_enabled,
-                        "Uruchamiaj z systemem (autostart)",
+                        2,
+                        "Launch with the system (autostart)",
+                        self.settings.autostart_enabled,
                     ),
                     (
-                        &mut self.settings.sync_clock_on_start,
-                        "Synchronizuj zegar TFT przy starcie aplikacji",
+                        3,
+                        "Sync TFT clock when the app starts",
+                        self.settings.sync_clock_on_start,
                     ),
                     (
-                        &mut self.settings.autostart_sync_clock,
-                        "Synchronizacja przy logowaniu (autostart)",
+                        4,
+                        "Sync at login (autostart)",
+                        self.settings.autostart_sync_clock,
                     ),
-                ] {
-                    if ui.checkbox(flag, label).changed() {
-                        settings_changed = true;
-                        if label.contains("autostart") || label.contains("Uruchamiaj") {
-                            autostart_changed = true;
+                ];
+                for (index, label, value) in checkboxes {
+                    let mut flag = value;
+                    if ui.checkbox(&mut flag, tr!(lang, label)).changed() {
+                        match index {
+                            0 => self.settings.close_to_tray = flag,
+                            1 => self.settings.start_minimized = flag,
+                            2 => {
+                                self.settings.autostart_enabled = flag;
+                                autostart_changed = true;
+                            }
+                            3 => self.settings.sync_clock_on_start = flag,
+                            4 => {
+                                self.settings.autostart_sync_clock = flag;
+                                autostart_changed = true;
+                            }
+                            _ => {}
                         }
+                        settings_changed = true;
                     }
                 }
                 ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    ui.label("Język menu TFT:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(tr!(lang, "Menu language:")).color(TEXT));
                     if chip(
                         ui,
-                        "English",
+                        tr!(lang, "English"),
                         self.settings.language == KeyboardLanguage::English,
                     )
                     .clicked()
@@ -834,50 +948,47 @@ impl GuiApp {
                         self.settings.language = KeyboardLanguage::English;
                         settings_changed = true;
                     }
-                    if chip(ui, "中文", self.settings.language == KeyboardLanguage::Chinese)
-                        .clicked()
+                    if chip(
+                        ui,
+                        tr!(lang, "中文"),
+                        self.settings.language == KeyboardLanguage::Chinese,
+                    )
+                    .clicked()
                     {
                         self.settings.language = KeyboardLanguage::Chinese;
                         settings_changed = true;
                     }
-                    muted_label(ui, "tylko UI — 0 ramek HID");
                 });
+                muted_label(ui, tr!(lang, "UI only"));
                 ui.add_space(2.0);
                 if ui
                     .checkbox(
                         &mut self.dry_run,
-                        "Dry-run — buduj i pokazuj ramki, nic nie wysyłaj",
+                        tr!(lang, "Dry-run — preview frames without sending"),
                     )
                     .changed()
                 {
                     self.set_status(if self.dry_run {
-                        "Dry-run włączony: ramki tylko w podglądzie."
+                        tr!(lang, "Dry-run enabled: frame sending disabled.")
                     } else {
-                        "Dry-run wyłączony: ramki będą wysyłane."
+                        tr!(lang, "Dry-run disabled: frames will be sent.")
                     });
                 }
-                muted_label(
-                    ui,
-                    &format!(
-                        "Autostart: {}",
-                        autostart::desktop_file_path(&autostart::config_home()).display()
-                    ),
-                );
+                muted_label(ui, tr!(lang, "Autostart entry managed automatically."));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    if primary_button(ui, "Zapisz konfigurację").clicked() {
+                    if primary_button(ui, tr!(lang, "Save configuration")).clicked() {
                         self.save_config_only();
                     }
-                    if secondary_button(ui, "Zastosuj teraz").clicked() {
+                    if secondary_button(ui, tr!(lang, "Apply now")).clicked() {
                         self.apply_profile();
                     }
                 });
                 muted_label(
                     ui,
-                    &format!(
-                        "Profil: {} · Ustawienia: {}",
-                        self.config_path.display(),
-                        crate::settings::AppSettings::path_in(&self.config_dir).display()
+                    tr!(
+                        lang,
+                        "Profile and application settings are stored in the config folder."
                     ),
                 );
             });
@@ -885,11 +996,13 @@ impl GuiApp {
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            section_title(ui, "Profile");
+            section_title(ui, tr!(lang, "Profiles"));
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new(format!("Aktywny: {}", self.settings.active_profile)).strong(),
+                    RichText::new(trf!(lang, "Active: {}", self.settings.active_profile))
+                        .strong()
+                        .color(TEXT),
                 );
                 for name in self.profiles.clone() {
                     let active = name == self.settings.active_profile;
@@ -900,48 +1013,48 @@ impl GuiApp {
             });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Nowy profil:");
+                ui.label(RichText::new(tr!(lang, "New profile:")).color(TEXT));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_profile_name)
                         .desired_width(150.0)
-                        .hint_text("np. Gaming"),
+                        .hint_text(tr!(lang, "e.g. Gaming")),
                 );
-                if primary_button(ui, "Dodaj (kopia)").clicked() {
+                if primary_button(ui, tr!(lang, "Add (copy)")).clicked() {
                     add_profile = true;
                 }
                 ui.separator();
-                ui.label("Zmień nazwę:");
+                ui.label(RichText::new(tr!(lang, "Rename:")).color(TEXT));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.rename_profile_name)
                         .desired_width(150.0)
                         .hint_text(self.settings.active_profile.clone()),
                 );
-                if secondary_button(ui, "Zmień nazwę").clicked() {
+                if secondary_button(ui, tr!(lang, "Rename")).clicked() {
                     rename_profile = true;
                 }
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label("Import/eksport:");
+                ui.label(RichText::new(tr!(lang, "Import/export:")).color(TEXT));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.io_path)
-                        .desired_width(300.0)
-                        .hint_text("/ścieżka/do/profilu.json lub .toml"),
+                        .desired_width(280.0)
+                        .hint_text(tr!(lang, "/path/to/profile.json or .toml")),
                 );
-                if secondary_button(ui, "Eksport JSON").clicked() {
+                if secondary_button(ui, tr!(lang, "Export JSON")).clicked() {
                     export_json = true;
                 }
-                if secondary_button(ui, "Import JSON").clicked() {
+                if secondary_button(ui, tr!(lang, "Import JSON")).clicked() {
                     import_json = true;
                 }
-                if secondary_button(ui, "Eksport TOML").clicked() {
+                if secondary_button(ui, tr!(lang, "Export TOML")).clicked() {
                     export_toml = true;
                 }
-                if secondary_button(ui, "Import TOML").clicked() {
+                if secondary_button(ui, tr!(lang, "Import TOML")).clicked() {
                     import_toml = true;
                 }
             });
-            ui.collapsing("Podgląd config.toml", |ui| {
+            ui.collapsing(tr!(lang, "Preview config.toml"), |ui| {
                 match self.profile.config.to_toml() {
                     Ok(text) => {
                         egui::ScrollArea::vertical()
@@ -950,7 +1063,7 @@ impl GuiApp {
                             .show(ui, |ui| ui.monospace(text));
                     }
                     Err(error) => {
-                        ui.colored_label(ERROR, format!("Profil niepoprawny: {error}"));
+                        ui.colored_label(ERROR, trf!(lang, "Profile invalid: {}", error));
                     }
                 }
             });
@@ -981,14 +1094,26 @@ impl GuiApp {
             self.import_profile_toml(&io_path);
         }
         if settings_changed {
+            let language_changed = self.settings.language != language_before;
             self.save_settings();
+            if language_changed {
+                let new_lang = self.settings.language;
+                if self.dry_run {
+                    self.set_status(tr!(
+                        new_lang,
+                        "Dry-run enabled: frames are previewed only, nothing is sent."
+                    ));
+                } else {
+                    self.set_status(tr!(new_lang, "Ready."));
+                }
+                ui.ctx().request_repaint();
+            }
         }
         if autostart_changed {
             self.apply_autostart();
         }
         if reset_hw {
             let defaults = crate::settings::AppSettings::default();
-            self.settings.language = defaults.language;
             self.settings.win_lock = defaults.win_lock;
             self.settings.sleep_time_option = defaults.sleep_time_option;
             self.settings.key_response_level = defaults.key_response_level;
@@ -997,7 +1122,7 @@ impl GuiApp {
             self.settings.polling_rate_hz = defaults.polling_rate_hz;
             self.settings.debounce_ms = defaults.debounce_ms;
             hw_changed = true;
-            self.set_status("Przywrócono lokalne ustawienia fabryczne.");
+            self.set_status(tr!(lang, "Restored local defaults."));
         }
         if hw_changed {
             self.save_settings();
@@ -1007,9 +1132,9 @@ impl GuiApp {
             self.send_frames(
                 &frames,
                 if enabled {
-                    "Blokada klawisza Win: włączona"
+                    tr!(lang, "Win key lock: enabled")
                 } else {
-                    "Blokada klawisza Win: wyłączona"
+                    tr!(lang, "Win key lock: disabled")
                 },
             );
         }
@@ -1018,17 +1143,19 @@ impl GuiApp {
                 self.settings.sleep_time_option,
                 self.settings.key_response_level,
             );
+            let sleep_label = match self.settings.sleep_time_option {
+                protocol::SLEEP_OPTION_OFF => tr!(lang, "No Sleep"),
+                protocol::SLEEP_OPTION_1_MIN => tr!(lang, "1 min"),
+                protocol::SLEEP_OPTION_5_MIN => tr!(lang, "5 min"),
+                protocol::SLEEP_OPTION_30_MIN => tr!(lang, "30 min"),
+                _ => tr!(lang, "5 min"),
+            };
             self.send_frames(
                 &frames,
-                &format!(
+                &trf!(
+                    lang,
                     "Sleep Time {} + Key Response {} Level",
-                    match self.settings.sleep_time_option {
-                        protocol::SLEEP_OPTION_OFF => "No Sleep",
-                        protocol::SLEEP_OPTION_1_MIN => "1 min",
-                        protocol::SLEEP_OPTION_5_MIN => "5 min",
-                        protocol::SLEEP_OPTION_30_MIN => "30 min",
-                        _ => "5 min",
-                    },
+                    sleep_label,
                     self.settings.key_response_level
                 ),
             );
@@ -1037,24 +1164,29 @@ impl GuiApp {
     }
 
     pub fn tab_diagnostics(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         self.tab_heading(
             ui,
-            "Diagnostyka",
-            "Testy połączenia, tabele HID, status systemd --user, dry-run i czytelny podgląd ramek.",
+            tr!(lang, "Diagnostics"),
+            tr!(
+                lang,
+                "Connection tests, HID tables, systemd --user status, dry-run and readable frame preview."
+            ),
         );
         let connected = self.is_connected();
         let mut refresh = false;
         let mut test_conn = false;
         let mut copy_report = false;
+        let live = self.live_status();
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Połączenie i testy");
+                section_title(ui, tr!(lang, "Connection and tests"));
                 status_pill(
                     ui,
                     if connected {
-                        "Połączono"
+                        tr!(lang, "Connected")
                     } else {
-                        "Nie wykryto"
+                        tr!(lang, "Not detected")
                     },
                     connected,
                 );
@@ -1067,13 +1199,13 @@ impl GuiApp {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if primary_button(ui, "Test połączenia").clicked() {
+                if primary_button(ui, tr!(lang, "Test connection")).clicked() {
                     test_conn = true;
                 }
-                if secondary_button(ui, "Odśwież urządzenia").clicked() {
+                if secondary_button(ui, tr!(lang, "Refresh devices")).clicked() {
                     refresh = true;
                 }
-                if secondary_button(ui, "Kopiuj raport diagnostyczny").clicked() {
+                if secondary_button(ui, tr!(lang, "Copy diagnostic report")).clicked() {
                     copy_report = true;
                 }
             });
@@ -1082,23 +1214,43 @@ impl GuiApp {
                 if ui
                     .checkbox(
                         &mut self.dry_run,
-                        "Dry-run — buduj i pokazuj ramki, nic nie wysyłaj",
+                        tr!(lang, "Dry-run — preview frames without sending"),
                     )
                     .changed()
                 {
                     self.set_status(if self.dry_run {
-                        "Dry-run włączony: wysyłka ramek wyłączona."
+                        tr!(lang, "Dry-run enabled: frame sending disabled.")
                     } else {
-                        "Dry-run wyłączony: ramki będą wysyłane."
+                        tr!(lang, "Dry-run disabled: frames will be sent.")
                     });
                 }
                 muted_label(
                     ui,
                     if self.dry_run {
-                        "Wysyłka do urządzenia jest wyłączona."
+                        tr!(lang, "Sending to the device is disabled.")
                     } else {
-                        "Przyciski wysyłki używają wybranego interfejsu HID."
+                        tr!(lang, "Send buttons use the selected HID interface.")
                     },
+                );
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let label = if live.fresh(std::time::Duration::from_millis(1200)) {
+                    tr!(lang, "Reading colours from the keyboard")
+                } else {
+                    tr!(lang, "Live sync idle")
+                };
+                badge(ui, label, if live.connected { OK } else { MUTED });
+                ui.label(
+                    RichText::new(trf!(
+                        lang,
+                        "{} frames received · {} keys tracked · {} cycles",
+                        live.frames,
+                        live.lit_keys(),
+                        live.cycles
+                    ))
+                    .size(11.5)
+                    .color(MUTED),
                 );
             });
         });
@@ -1108,20 +1260,20 @@ impl GuiApp {
         if refresh {
             self.refresh_devices();
             self.refresh_units();
-            self.set_status("Odświeżono urządzenia HID i usługi systemd.");
+            self.set_status(tr!(lang, "Refreshed HID devices and systemd services."));
         }
         if copy_report {
             let report = self.diagnostics_report();
             ui.ctx().copy_text(report);
-            self.set_status("Skopiowano raport diagnostyczny do schowka.");
+            self.set_status(tr!(lang, "Diagnostic report copied to clipboard."));
         }
 
         ui.add_space(10.0);
         let mut clicked_path: Option<String> = None;
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Interfejsy HID (/dev/hidraw*)");
-                if secondary_button(ui, "Odśwież").clicked() {
+                section_title(ui, tr!(lang, "HID interfaces (/dev/hidraw*)"));
+                if secondary_button(ui, tr!(lang, "Refresh")).clicked() {
                     refresh = true;
                 }
             });
@@ -1129,9 +1281,15 @@ impl GuiApp {
             if self.interfaces.is_empty() {
                 ui.colored_label(
                     ERROR,
-                    "Nie wykryto urządzenia Ajazz AK820 Pro (VID 0c45, PID 8009/800a/fdfd).",
+                    tr!(
+                        lang,
+                        "No Ajazz AK820 Pro detected (VID 0c45, PID 8009/800a/fdfd)."
+                    ),
                 );
-                muted_label(ui, "Sprawdź połączenie USB/odbiornik oraz regułę udev.");
+                muted_label(
+                    ui,
+                    tr!(lang, "Check the USB connection / dongle and the udev rule."),
+                );
             } else {
                 let auto_selected =
                     device::select_control(&self.interfaces).map(|iface| iface.path.clone());
@@ -1139,12 +1297,16 @@ impl GuiApp {
                     .striped(true)
                     .spacing([12.0, 4.0])
                     .show(ui, |ui| {
-                        ui.strong("Wybór");
-                        ui.strong("Ścieżka");
-                        ui.strong("VID:PID");
-                        ui.strong("Interfejs");
-                        ui.strong("Usage page/usage");
-                        ui.strong("Produkt");
+                        for header in [
+                            tr!(lang, "Select"),
+                            tr!(lang, "Path"),
+                            "VID:PID",
+                            tr!(lang, "Interface"),
+                            "Usage page/usage",
+                            tr!(lang, "Product"),
+                        ] {
+                            ui.label(RichText::new(header).strong().color(TEXT));
+                        }
                         ui.end_row();
                         for iface in &self.interfaces {
                             let path = iface.path_display();
@@ -1174,7 +1336,10 @@ impl GuiApp {
                     });
                 muted_label(
                     ui,
-                    "Domyślnie wybierana jest kolekcja kontrolna (0xFF13 -> 0xFF68 -> vendor). Ręczny wybór jest używany przy wysyłaniu ramek.",
+                    tr!(
+                        lang,
+                        "By default the control collection is selected (0xFF13 -> 0xFF68 -> vendor). Manual selection is used when sending frames."
+                    ),
                 );
             }
         });
@@ -1190,8 +1355,8 @@ impl GuiApp {
         let mut refresh_units = false;
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Usługi systemd --user");
-                if secondary_button(ui, "Odśwież status").clicked() {
+                section_title(ui, tr!(lang, "systemd --user services"));
+                if secondary_button(ui, tr!(lang, "Refresh status")).clicked() {
                     refresh_units = true;
                 }
             });
@@ -1201,16 +1366,20 @@ impl GuiApp {
                 .striped(true)
                 .spacing([16.0, 4.0])
                 .show(ui, |ui| {
-                    ui.strong("Jednostka");
-                    ui.strong("Stan (raw)");
-                    ui.strong("Podsumowanie");
+                    for header in [
+                        tr!(lang, "Unit"),
+                        tr!(lang, "State (raw)"),
+                        tr!(lang, "Summary"),
+                    ] {
+                        ui.label(RichText::new(header).strong().color(TEXT));
+                    }
                     ui.end_row();
                     ui.monospace("ak820-sync.timer");
                     ui.monospace(format!("{} / {}", self.timer.active, self.timer.enabled));
                     if self.timer.is_enabled() && self.timer.is_active() {
-                        badge(ui, "aktywny", OK);
+                        badge(ui, tr!(lang, "active"), OK);
                     } else {
-                        badge(ui, "nieaktywny", WARN);
+                        badge(ui, tr!(lang, "inactive"), WARN);
                     }
                     ui.end_row();
                     ui.monospace("ak820-sync.service");
@@ -1218,29 +1387,34 @@ impl GuiApp {
                         "{} / {}",
                         self.service.active, self.service.enabled
                     ));
-                    ui.label(format!("active={}", self.service.active));
+                    ui.label(
+                        RichText::new(trf!(lang, "active={}", self.service.active)).color(TEXT),
+                    );
                     ui.end_row();
                 });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                if primary_button(ui, "Synchronizuj czas teraz").clicked() {
+                if primary_button(ui, tr!(lang, "Sync time now")).clicked() {
                     self.sync_time_now();
                 }
-                if secondary_button(ui, "Włącz timer (enable --now)").clicked() {
+                if secondary_button(ui, tr!(lang, "Enable timer (enable --now)")).clicked() {
                     self.enable_timer();
                 }
-                if secondary_button(ui, "Wyłącz timer (disable --now)").clicked() {
+                if secondary_button(ui, tr!(lang, "Disable timer (disable --now)")).clicked() {
                     self.disable_timer();
                 }
             });
             muted_label(
                 ui,
-                "Synchronizacja: przy uruchomieniu (timer oneshot 5 s po starcie sesji) i po podłączeniu klawiatury (udev).",
+                tr!(
+                    lang,
+                    "Clock sync: at startup (oneshot timer 5 s after session start) and when the keyboard is plugged in (udev)."
+                ),
             );
         });
         if refresh_units {
             self.refresh_units();
-            self.set_status("Odświeżono status usług systemd --user.");
+            self.set_status(tr!(lang, "systemd --user service status refreshed."));
         }
 
         ui.add_space(10.0);
@@ -1249,24 +1423,24 @@ impl GuiApp {
         let mut preview_per_key = false;
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Podgląd ramek");
-                badge(ui, "dry-run podgląd", MUTED);
+                section_title(ui, tr!(lang, "Frame preview"));
+                badge(ui, tr!(lang, "dry-run preview"), MUTED);
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if secondary_button(ui, "Ramki synchronizacji czasu").clicked() {
+                if secondary_button(ui, tr!(lang, "Time sync frames")).clicked() {
                     preview_time = true;
                 }
-                if secondary_button(ui, "Ramki podświetlenia").clicked() {
+                if secondary_button(ui, tr!(lang, "Lighting frames")).clicked() {
                     preview_lighting = true;
                 }
-                if secondary_button(ui, "Ramki per-key RGB").clicked() {
+                if secondary_button(ui, tr!(lang, "Per-key RGB frames")).clicked() {
                     preview_per_key = true;
                 }
                 if let Some(dump) = self.last_dump.clone() {
-                    if secondary_button(ui, "Kopiuj ramki").clicked() {
+                    if secondary_button(ui, tr!(lang, "Copy frames")).clicked() {
                         ui.ctx().copy_text(dump);
-                        self.set_status("Skopiowano ramki do schowka.");
+                        self.set_status(tr!(lang, "Frames copied to clipboard."));
                     }
                 }
             });
@@ -1276,7 +1450,10 @@ impl GuiApp {
             } else {
                 muted_label(
                     ui,
-                    "Brak podglądu — wybierz rodzaj ramek powyżej lub użyj akcji z włączonym dry-run.",
+                    tr!(
+                        lang,
+                        "No frame preview — pick a frame category above or run an action in dry-run."
+                    ),
                 );
             }
         });
@@ -1284,8 +1461,9 @@ impl GuiApp {
             let frames =
                 protocol::time_sequence(self.profile.config.tft.slot, DateTime::now_local());
             self.last_dump = Some(crate::apply::frame_dump(&frames));
-            self.set_status(format!(
-                "Podgląd ramek synchronizacji czasu: {} ramek (nic nie wysłano).",
+            self.set_status(trf!(
+                lang,
+                "Time sync frame preview: {} frames (nothing sent).",
                 frames.len()
             ));
         }
@@ -1300,12 +1478,13 @@ impl GuiApp {
                     self.profile.config.direction,
                 );
                 self.last_dump = Some(crate::apply::frame_dump(&frames));
-                self.set_status(format!(
-                    "Podgląd ramek podświetlenia: {} ramek (nic nie wysłano).",
+                self.set_status(trf!(
+                    lang,
+                    "Lighting frame preview: {} frames (nothing sent).",
                     frames.len()
                 ));
             } else {
-                self.set_error("Nieprawidłowy kolor RGB w profilu.");
+                self.set_error(tr!(lang, "Invalid RGB colour in profile."));
             }
         }
         if preview_per_key {
@@ -1321,21 +1500,26 @@ impl GuiApp {
             match protocol::per_key_rgb_sequence(&assignments) {
                 Ok(frames) => {
                     self.last_dump = Some(crate::apply::frame_dump(&frames));
-                    self.set_status(format!(
-                        "Podgląd ramek per-key RGB: {} ramek (nic nie wysłano).",
+                    self.set_status(trf!(
+                        lang,
+                        "Per-key RGB frame preview: {} frames (nothing sent).",
                         frames.len()
                     ));
                 }
-                Err(error) => self.set_error(format!("Per-key RGB: {error}")),
+                Err(error) => self.set_error(format!("Per-Key RGB: {error}")),
             }
         }
     }
 
     pub fn tab_about(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
         self.tab_heading(
             ui,
-            "O aplikacji",
-            "AK820-Linux — natywna aplikacja Linux dla Ajazz AK820 Pro, aktualizacje i dziennik zmian.",
+            tr!(lang, "About"),
+            tr!(
+                lang,
+                "AK820-Linux — native Linux app for the Ajazz AK820 Pro, updates and changelog."
+            ),
         );
         card(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1346,14 +1530,25 @@ impl GuiApp {
                     );
                 }
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("AK820-Linux").size(21.0).strong().color(TEXT));
-                    ui.label(format!("Wersja {APP_VERSION} · GPL-3.0-or-later"));
                     ui.label(
-                        RichText::new(
-                            "Konfigurator Ajazz AK820 Pro: podświetlenie RGB, per-key RGB, \
-                             ekranik TFT 128×128, klawisze i makra, profile, tray, autostart \
-                             oraz aktualizacje z weryfikacją SHA-256 i Ed25519.",
-                        )
+                        RichText::new("AK820-Linux")
+                            .size(21.0)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    ui.label(
+                        RichText::new(trf!(
+                            lang,
+                            "Version {} · GPL-3.0-or-later",
+                            APP_VERSION
+                        ))
+                        .color(TEXT),
+                    );
+                    ui.label(
+                        RichText::new(tr!(
+                            lang,
+                            "Ajazz AK820 Pro configurator: RGB lighting, per-key RGB, 128×128 TFT screen, keys and macros, profiles, tray, autostart and updates verified with SHA-256 and Ed25519."
+                        ))
                         .size(12.0)
                         .color(MUTED),
                     );
@@ -1362,11 +1557,14 @@ impl GuiApp {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.hyperlink_to(
-                    "GitHub: Atom-66/AK820-Linux",
+                    tr!(lang, "GitHub: Atom-66/AK820-Linux"),
                     "https://github.com/Atom-66/AK820-Linux",
                 );
                 ui.separator();
-                ui.hyperlink_to("Strona: ak820.atomicmc.pl", "https://ak820.atomicmc.pl");
+                ui.hyperlink_to(
+                    tr!(lang, "Website: ak820.atomicmc.pl"),
+                    "https://ak820.atomicmc.pl",
+                );
                 ui.separator();
                 ui.hyperlink_to(
                     "PROTOCOL.md",
@@ -1383,18 +1581,18 @@ impl GuiApp {
         let mut restart_now = false;
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "Aktualizacje (GitHub Releases)");
+                section_title(ui, tr!(lang, "Updates (GitHub Releases)"));
                 if self.settings.updates_auto_check {
-                    badge(ui, "auto co 6 h", OK);
+                    badge(ui, tr!(lang, "auto every 6 h"), OK);
                 } else {
-                    badge(ui, "auto wyłączone", MUTED);
+                    badge(ui, tr!(lang, "auto disabled"), MUTED);
                 }
             });
             ui.add_space(4.0);
             if ui
                 .checkbox(
                     &mut self.settings.updates_auto_check,
-                    "Automatycznie sprawdzaj aktualizacje w tle",
+                    tr!(lang, "Automatically check for updates in the background"),
                 )
                 .changed()
             {
@@ -1402,28 +1600,30 @@ impl GuiApp {
             }
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if secondary_button(ui, "Sprawdź teraz").clicked() {
+                if secondary_button(ui, tr!(lang, "Check now")).clicked() {
                     check_now = true;
                 }
                 if self.update.checking {
                     ui.spinner();
-                    ui.label("Sprawdzanie…");
+                    ui.label(tr!(lang, "Checking…"));
                 }
                 if self.update.installing {
                     ui.spinner();
-                    ui.label("Instalowanie…");
+                    ui.label(tr!(lang, "Installing…"));
                 }
-                ui.label(format!("Obecna wersja: v{APP_VERSION}"));
+                ui.label(
+                    RichText::new(trf!(lang, "Current version: v{}", APP_VERSION)).color(TEXT),
+                );
                 let method = self
                     .update
                     .check
                     .as_ref()
                     .map(|check| check.install_method.label())
                     .unwrap_or_else(|| update::detect_install_method().label());
-                badge(ui, &format!("Metoda: {method}"), MUTED);
+                badge(ui, &trf!(lang, "Method: {}", method), MUTED);
             });
             if !self.update.status.is_empty() {
-                ui.label(&self.update.status);
+                ui.label(RichText::new(&self.update.status).color(TEXT));
             }
             if let Some(error) = &self.update.error {
                 ui.colored_label(ERROR, error);
@@ -1433,7 +1633,7 @@ impl GuiApp {
                 ui.separator();
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(&check.release.name).strong());
+                    ui.label(RichText::new(&check.release.name).strong().color(TEXT));
                     ui.label(format!("v{}", check.latest));
                     if !check.release.published_at.is_empty() {
                         ui.label(
@@ -1451,13 +1651,13 @@ impl GuiApp {
                         .max_height(200.0)
                         .show(ui, |ui| {
                             for line in notes.lines() {
-                                ui.label(RichText::new(line).size(12.0));
+                                ui.label(RichText::new(line).size(12.0).color(TEXT));
                             }
                         });
                 }
                 if let Some(asset) = &check.asset {
                     ui.label(
-                        RichText::new(format!("Paczka: {}", asset.name))
+                        RichText::new(trf!(lang, "Package: {}", asset.name))
                             .size(11.5)
                             .color(MUTED),
                     );
@@ -1470,7 +1670,9 @@ impl GuiApp {
                             .add_enabled(
                                 can_install,
                                 egui::Button::new(
-                                    RichText::new("Aktualizuj").color(ON_ACCENT).strong(),
+                                    RichText::new(tr!(lang, "Update"))
+                                        .color(Color32::WHITE)
+                                        .strong(),
                                 )
                                 .fill(ACCENT),
                             )
@@ -1481,13 +1683,19 @@ impl GuiApp {
                         if check.asset.is_none() {
                             ui.colored_label(
                                 WARN,
-                                "Brak paczki dla tej metody instalacji — pobierz ręcznie z GitHub Releases.",
+                                tr!(
+                                    lang,
+                                    "No package for this install method — download manually from GitHub Releases."
+                                ),
                             );
                         }
-                        ui.hyperlink_to("Wydanie na GitHub", &check.release.html_url);
+                        ui.hyperlink_to(
+                            tr!(lang, "Release on GitHub"),
+                            &check.release.html_url,
+                        );
                     });
                 } else {
-                    ui.colored_label(OK, "Masz najnowszą wersję.");
+                    ui.colored_label(OK, tr!(lang, "You have the latest version."));
                 }
             }
             if let Some(outcome) = &self.update.outcome {
@@ -1496,19 +1704,20 @@ impl GuiApp {
                 ui.add_space(4.0);
                 match outcome {
                     InstallOutcome::RestartRequired { installed_path } => {
-                        ui.label(format!(
-                            "Zainstalowano nową wersję: {}",
+                        ui.label(trf!(
+                            lang,
+                            "Installed new version: {}",
                             installed_path.display()
                         ));
                         ui.horizontal(|ui| {
-                            if primary_button(ui, "Uruchom ponownie teraz").clicked() {
+                            if primary_button(ui, tr!(lang, "Restart now")).clicked() {
                                 restart_now = true;
                             }
-                            muted_label(ui, "Uruchom ponownie, aby użyć nowej wersji.");
+                            muted_label(ui, tr!(lang, "Restart to use the new version."));
                         });
                     }
                     InstallOutcome::ManualDownload { path, instructions } => {
-                        ui.label("Paczka gotowa (weryfikacja zakończona):");
+                        ui.label(tr!(lang, "Package ready (verification complete):"));
                         ui.monospace(path.display().to_string());
                         ui.label(instructions);
                     }
@@ -1517,8 +1726,9 @@ impl GuiApp {
             ui.add_space(6.0);
             muted_label(
                 ui,
-                &format!(
-                    "Paczki są weryfikowane sumą SHA-256 z SHA256SUMS oraz podpisem Ed25519 (SHA256SUMS.sig). Katalog pobrań: {}",
+                &trf!(
+                    lang,
+                    "Packages are verified with the SHA-256 checksum from SHA256SUMS and the Ed25519 signature (SHA256SUMS.sig). Download folder: {}",
                     update::update_cache_dir().display()
                 ),
             );
@@ -1541,7 +1751,7 @@ impl GuiApp {
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            section_title(ui, "Dziennik zmian");
+            section_title(ui, tr!(lang, "Changelog"));
             ui.add_space(4.0);
             let notes = update::plain_release_notes(CHANGELOG);
             egui::ScrollArea::vertical()

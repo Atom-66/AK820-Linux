@@ -299,16 +299,18 @@ ak820-linux --minimized  # start hidden in the system tray
 ```
 
 The UI is a modern dark **Studio** design system: graphite surfaces
-(`#121418` / `#16191f` / `#1a1d24`), amber primary accents (`#f59e0b`),
-green/red status colours, consistent cards, typography and the original-colour
-logo. A fixed sidebar switches between eight tabs, with a context topbar for
-device/connection status, profiles, save state and **Zastosuj na klawiaturze**:
+(`#121418` / `#16191f` / `#1a1d24`), amber primary accents (`#d96b00`) with
+white text, green/red status colours, consistent cards, typography and the
+original-colour logo. The interface is available in the two original keyboard
+languages — **English** and **Simplified Chinese (简体中文)** — with no Polish
+UI strings. A fixed sidebar switches between eight tabs, with a context topbar
+for device/connection status, profiles, save state and **Apply to keyboard**:
 
-* **Przegląd** — device card (`Ajazz AK820 Pro`, connection status, active
+* **Overview** — device card (`Ajazz AK820 Pro`, connection status, active
   profile, TFT slot), quick actions (sync clock, profile, brightness/mode)
   and the `ak820-sync.timer` status pill; technical tables live in
   Diagnostics,
-* **Podświetlenie** — live visual keyboard preview matching the physical 75%
+* **Lighting** — live visual keyboard preview matching the physical 75%
   layout (top row `Esc F1–F12 PrtSc Del Knob`; right column `Home`, `PgUp`,
   `PgDn`; TFT tile lower-right below `PgDn`, right of `↑`), reacting to effect
   (all 20 modes), colour picker/HEX, colour mode, brightness, speed and
@@ -321,56 +323,62 @@ device/connection status, profiles, save state and **Zastosuj na klawiaturze**:
   the five captured modes (scrolling, rolling, rotating, flowing, tilt) and
   reverse the motion. Reactive modes (`singleon`, `explode`, `launch`, `ripples`)
   fire a pulse when a key is clicked on the preview or run a periodic demo
-  from the centre `G`/`H` keys.
+  from the centre `G`/`H` keys. When the keyboard is connected (and not in
+  `--dry-run`), colours are synchronized live from the device via background
+  `GET_FEATURE` reports (65 B = `00` + 16 × `[index, R, G, B]`, nine rotating
+  blocks covering `0x00..0x8F` at ~6 Hz, 82 LED keys mapped 1:1, `PrtSc = 0x6E`);
+  otherwise calibrated palettes derived from the capture previews are shown.
+  Single color is disabled for `06_colourful` and `08_spectrum`
+  (`NO_SINGLE_SUPPORT`).
 * **Per-Key RGB** — dedicated interactive 75% keyboard editor with group
   selection (all, deselect, WASD, arrows, number row, F1–F12, modifiers),
   click/drag painting, eraser, fill selected, clear, 2D HSV picker with hue
-  strip, R/G/B and HEX fields, presets and recent colours; `Wyślij do
-  klawiatury` sends the captured `0x20` → 8×64 B → `0x02` table.
-* **Ekranik TFT** — 3-column editor modelled on the original Windows
-  application: left LED preview with frame counter and `Nowy` / `Importuj` /
-  `Usuń`; centre large canvas with `Edycja` / `Podgląd`, grid toggle, frame
-  timeline with thumbnails, per-frame ms, drag/`< Przesuń`/`Przesuń >`
-  reordering, duplicate, text + font-size + `Tekst +`, `+ Klatka`,
-  pencil/eraser/fill, undo/redo, clear and delete-frame; right colour picker
-  (2D saturation/value square, hue strip, R/G/B fields, quick swatches) plus
-  `Synchronizuj czas`, `Zapisz GIF`, `Eksportuj GIF` and enabled
-  `Wyślij do klawiatury (0x72)` using the captured `0x72` + 4097-byte screen
-  reports transaction. Image options (Fit/Crop/Stretch, FPS, brightness,
-  contrast, frame limit) live in a collapsible section,
-* **Klawisze & Makra** — interactive 75% layout (TFT lower-right, Knob top
+  strip, R/G/B and HEX fields, presets and recent colours; **Send to keyboard**
+  sends the captured `0x20` → 8×64 B → `0x02` table.
+* **TFT Screen** — 3-column editor modelled on the original Windows
+  application: left 1:1 preview with frame counter and New / Import / Delete;
+  centre large canvas with Edit / Preview, grid toggle, frame timeline with
+  thumbnails and per-frame ms (drag-and-drop reorder, `+`, Duplicate, trash),
+  compact icon-only tool strip (pencil, eraser, fill, undo/redo, clear) and a
+  text tool hidden under `T`; right colour picker (2D saturation/value square,
+  hue strip, R/G/B fields, quick swatches) plus Sync time, Export GIF and
+  Send to screen using the captured `0x72` + 4097-byte screen reports
+  transaction. Image options (Fit/Crop/Stretch, FPS, brightness, contrast,
+  frame limit) live in a collapsible section,
+* **Keys & Macros** — interactive 75% layout (TFT lower-right, Knob top
   right) with Base/Fn layers; select a key then assign via physical key/combo
-  recording or the searchable categorised picker (Podstawowe, Funkcyjne,
-  Numpad, Multimedia, Mysz, Systemowe / Kombinacje, Makra, Wyłącz klawisz);
+  recording or the searchable categorised picker (Basic, Function, Numpad,
+  Multimedia, Mouse, System / Combos, Macros, Disable key);
   restore a single key or the whole keyboard; manage macros
   (create/rename/duplicate/delete, playback mode once/hold/loop, key down/up
   events with delays, recording, import/export). The captured F6 macro
   template (`F6 down 26 ms + F6 up 0 ms`, Once) and its F6 keymap assignment
   can be sent to the keyboard from the editor; arbitrary remaps/macros stay in
   the local profile JSON until their encoding is captured,
-* **Ustawienia** — profiles (add/switch, JSON/TOML import/export), autostart
+* **Settings** — profiles (add/switch, JSON/TOML import/export), autostart
   (`~/.config/autostart/ak820-linux.desktop`, optional `--minimized`),
   close-to-tray, automatic TFT clock sync on app startup, hardware settings:
   Win lock sends the captured `0x18`/`0x17`/`0x02` transaction immediately;
   Sleep Time and Key Response Time send the captured `0x18`/`0x17`/data/`0x02`
   pair; application UI language English/中文 (confirmed zero HID traffic),
   backlight timeout and polling rate (absent in the Ajazz app) stay local
-  labelled "lokalnie — brak ramki"; single Dry-run toggle and TOML preview,
-* **Diagnostyka** — HID interface table `/dev/hidraw*` with standard radio
+  labelled local-only; single Dry-run toggle and TOML preview; internal paths
+  and protocol descriptions stay out of the main view,
+* **Diagnostics** — HID interface table `/dev/hidraw*` with standard radio
   selection, raw `systemd --user` timer/service status, enable/disable timer,
   dry-run toggle, version badge, readable boxed hex frame preview (time sync /
   lighting / per-key RGB) with copy report/frames,
-* **O aplikacji** — version/about, GitHub Releases updates:
+* **About** — version/about, GitHub Releases updates:
   optional background check, "Sprawdź teraz", release changelog rendered as
   clean text (Markdown `#`, fences, `**` and links stripped), detected install
-  method, **Aktualizuj** (SHA-256 + Ed25519 `SHA256SUMS.sig` verification,
+  method, **Update** (SHA-256 + Ed25519 `SHA256SUMS.sig` verification,
   native package via `pkexec` / atomic binary or AppImage replacement / local
   verified fallback) and restart prompt.
 
 System tray (StatusNotifierItem via `ksni`): closing the window hides it to
 the tray by default (`close_to_tray`); left click restores/hides, right click
-opens **Otwórz AK820-Linux**, **Aktywny profil** submenu, **Synchronizuj czas
-teraz** and **Zakończ**. `Ctrl+Q` or tray **Zakończ** really exits. When no
+opens **Open AK820-Linux**, **Active profile** submenu, **Sync time now** and
+**Quit** (localized EN/ZH). `Ctrl+Q` or tray **Quit** really exits. When no
 tray/DBus is available the app still runs normally.
 
 `sync_clock_on_start` (default ON) sends the current time to the keyboard right
@@ -386,7 +394,8 @@ table write (`0x11`), Win lock (`0x17`), per-key RGB table (`0x20` → 8×64 B �
 `0x02`, §7.4/§7.9), TFT PNG/GIF upload (`0x72` + 4097-byte output reports on
 `0xFF68`, §7.8), Sleep Time / Key Response Time (`0x17` data frame, §7.7) and
 the five Lighting Direction bytes (§3/§7.10), plus measured report gaps and
-the `GET_FEATURE` ACK (`payload[3] = 0x01`). These confirmed frames are wired
+the `GET_FEATURE` ACK (`payload[3] = 0x01`) and live colour polling (82-key
+`GET_FEATURE` table at ~6 Hz). These confirmed frames are wired
 in both CLI and GUI; hardware transmission of the newer ones still needs
 validation on a physical keyboard. The following stay marked **Wymaga
 potwierdzenia ramki HID** (or local only):
@@ -419,9 +428,10 @@ before wiring them up.
   `--dry-run` before sending to hardware.
 * Keymap and macro upload opcodes are not documented in `PROTOCOL.md`; edits
   are profile-only until verified.
-* The GUI bundles a tiny Noto Sans SC subset
-  (`assets/fonts/ak820-cjk-subset.otf`, SIL OFL 1.1, license alongside) so
-  the `中文` menu-language option renders without system CJK fonts.
+* The GUI bundles a Noto Sans SC subset
+  (`assets/fonts/ak820-cjk-subset.otf`, SIL OFL 1.1, license alongside) with
+  all 461 glyphs used by the Simplified Chinese UI, so the `中文` language
+  option renders without system CJK fonts.
 * If `cargo build` cannot find `libudev`, install the development package
   listed above.
 
