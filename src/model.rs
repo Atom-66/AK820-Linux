@@ -43,9 +43,8 @@ pub const KEY_ROWS: [&[Keycap]; 6] = [
         k("f10", "F10", 1.0),
         k("f11", "F11", 1.0),
         k("f12", "F12", 1.0),
-        k("prtsc", "PrtSc", 1.0),
         k("del", "Del", 1.0),
-        k("knob", "Knob", 1.0),
+        k("knob", "Knob", 2.0),
     ],
     &[
         k("grave", "~", 1.0),
@@ -553,11 +552,12 @@ mod tests {
         let ids = all_key_ids();
         let unique: std::collections::BTreeSet<_> = ids.iter().copied().collect();
         assert_eq!(ids.len(), unique.len());
+        assert!(!ids.contains(&"prtsc"), "AK820 Pro 75% has no PrtSc keycap");
+        assert!(ids.contains(&"del"), "Del key missing");
         for expected in [
             "esc",
             "f1",
             "f12",
-            "prtsc",
             "del",
             "tft",
             "knob",

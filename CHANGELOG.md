@@ -5,6 +5,24 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] - 2026-12-25
+
+### Fixed
+
+- Corrected the `GET_FEATURE` live RGB index layout against
+  `ak820_final_bundle` / `ak820_device_to_host_frames.txt`: the 75% board has
+  81 key LEDs matching the vendor `rgb-keyboard.xml` order (top row
+  `Esc F1–F12 Del Knob`, no PrtSc). Removed the bogus `PrtSc = 0x6E` mapping
+  and the inserted `0x6E` record that shifted every following per-key RGB
+  table entry by one slot (`A` is back at record 45 / byte offset 180).
+  Live address `0x6E` is decoded but ignored instead of colouring a phantom key.
+- Lighting preview now never replaces fresh raw Device -> Host colours with
+  local per-key overrides, fallback simulation or WB/gamma correction.
+- Added a unit test that decodes the captured nine-block static `#FF0000`
+  cycle (65 B = `00` + 16 × `[index, R, G, B]`) and asserts the exact red
+  `[168, 0, 0]` on the correct physical keys, plus a test that `0x6E` is not
+  mapped to any key.
+
 ## [0.7.1] - 2026-12-25
 
 ### Fixed

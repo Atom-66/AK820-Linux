@@ -311,7 +311,7 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   and the `ak820-sync.timer` status pill; technical tables live in
   Diagnostics,
 * **Lighting** — live visual keyboard preview matching the physical 75%
-  layout (top row `Esc F1–F12 PrtSc Del Knob`; right column `Home`, `PgUp`,
+  layout (top row `Esc F1–F12 Del Knob`; right column `Home`, `PgUp`,
   `PgDn`; TFT tile lower-right below `PgDn`, right of `↑`), reacting to effect
   (all 20 modes), colour picker/HEX, colour mode, brightness, speed and
   direction, with optional R/G/B white-balance gain and gamma correction (raw
@@ -326,8 +326,10 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   from the centre `G`/`H` keys. When the keyboard is connected (and not in
   `--dry-run`), colours are synchronized live from the device via background
   `GET_FEATURE` reports (65 B = `00` + 16 × `[index, R, G, B]`, nine rotating
-  blocks covering `0x00..0x8F` at ~6 Hz, 82 LED keys mapped 1:1, `PrtSc = 0x6E`);
-  otherwise calibrated palettes derived from the capture previews are shown.
+  blocks covering `0x00..0x8F` at ~6 Hz, 81 key LEDs mapped 1:1 from the
+  vendor 75% layout; extra live address `0x6E` is not a key); raw device
+  colours take precedence over per-key overrides and WB/gamma correction.
+  Otherwise calibrated palettes derived from the capture previews are shown.
   Single color is disabled for `06_colourful` and `08_spectrum`
   (`NO_SINGLE_SUPPORT`).
 * **Per-Key RGB** — dedicated interactive 75% keyboard editor with group

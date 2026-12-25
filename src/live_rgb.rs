@@ -4,9 +4,10 @@
 //! `GET_FEATURE` (`DeviceIoControl 0xB0192`) using an all-zero 65-byte buffer.
 //! The keyboard answers with nine cyclically rotating 16-entry colour blocks
 //! (`0x00` + 16 × `[index, R, G, B]`, report ID `0x00`) covering the full
-//! `0x00..=0x8F` table at roughly 6 complete cycles per second. 82 of those
-//! indices belong to physical LED keys; `protocol::gui_key_light_index`
-//! (including `prtsc = 0x6e`) maps them to GUI key ids.
+//! `0x00..=0x8F` table at roughly 6 complete cycles per second. 81 of those
+//! indices are the physical key LEDs from the vendor `rgb-keyboard.xml`
+//! (`protocol::gui_key_light_index`); the extra live address `0x6E` is not a
+//! key and is ignored.
 //!
 //! The poller keeps the UI non-blocking: a daemon thread reads blocks, merges
 //! them into a shared table and stores a timestamp. When the device is absent
@@ -78,7 +79,7 @@ impl LiveRgbState {
                 .unwrap_or(false)
     }
 
-    /// Current live colours mapped to GUI key ids (82 keys with LEDs).
+    /// Current live colours mapped to GUI key ids (81 key LEDs).
     pub fn key_colors(&self) -> BTreeMap<String, [u8; 3]> {
         let mut out = BTreeMap::new();
         for key in model::all_key_ids() {
@@ -297,7 +298,7 @@ fn try_open() -> Option<(HidDevice, String)> {
     Some((control, path))
 }
 
-/// Number of keys with a mapped live colour entry (82 for the AK820 Pro).
+/// Number of keys with a mapped live colour entry (81 for the AK820 Pro).
 pub const fn live_key_count() -> usize {
     COLOR_KEY_COUNT
 }
@@ -398,9 +399,11 @@ mod tests {
         assert!(state.fresh(Duration::from_secs(1)));
         let keys = state.key_colors();
         assert_eq!(keys.len(), COLOR_KEY_COUNT);
+        assert_eq!(keys.len(), 81);
         assert_eq!(keys["esc"], [0x01, 0, 1]);
-        assert_eq!(keys["prtsc"], [0x6e, 6, 14]);
         assert_eq!(keys["pagedown"], [0x79, 7, 9]);
+        assert!(!keys.contains_key("prtsc"));
+        assert!(!keys.contains_key("knob"));
         assert_eq!(state.lit_keys(), COLOR_KEY_COUNT);
     }
 
@@ -430,5 +433,67 @@ mod tests {
         assert_eq!(state.colors[0x13], [60, 25, 59]);
         assert_eq!(state.colors[0x17], [48, 0, 0]);
         assert_eq!(state.frames, 1);
+    }
+
+    #[test]
+    fn real_static_red_capture_cycle_maps_rgb_to_the_right_keys() {
+        // Complete nine-block GET_FEATURE cycle from /home/atom/Imports
+        // (ak820_final_bundle / ak820_device_to_host_frames.txt,
+        // 2026-12-25 01:57:58.745–01:57:58.791) while the vendor app had
+        // static single colour #FF0000 applied. Raw report is 65 bytes:
+        // 00 report ID + sixteen [index, R, G, B] records per block.
+        let frames = [
+            "000000000001a8000002a8000003a8000004a8000005a8000006a8000007a8000008a8000009a800000aa800000ba800000ca800000da800000e0000000f000000",
+            "0010000000110000001200000013a8000014a8000015a8000016a8000017a8000018a8000019a800001aa800001ba800001ca800001da800001ea800001fa80000",
+            "00200000002100000022000000230000002400000025a8000026a8000027a8000028a8000029a800002aa800002ba800002ca800002da800002ea800002fa80000",
+            "0030a8000031a80000320000003300000034000000350000003600000037a8000038a8000039a800003aa800003ba800003ca800003da800003ea800003fa80000",
+            "0040a8000041a8000042a8000043a80000440000004500000046000000470000004800000049a800004aa800004ba800004ca800004da800004ea800004fa80000",
+            "0050a8000051a8000052a8000053a8000054a8000055a80000560000005700000058000000590000005a0000005ba800005ca800005da800005ea800005fa80000",
+            "0060a800006100000062a8000063a8000064a8000065a8000066a8000067a8000068000000690000006a0000006b0000006c0000006d0000006e0000006f000000",
+            "00700000007100000072000000730000007400000075a8000076a8000077a800007800000079a800007a0000007b0000007c0000007d0000007e0000007f000000",
+            "00800000008100000082000000830000008400000085000000860000008700000088000000890000008a0000008b0000008c0000008d0000008e0000008f000000",
+        ];
+        let mut state = LiveRgbState::default();
+        let now = Instant::now();
+        for hex in frames {
+            let report = decode_hex(hex);
+            assert_eq!(report.len(), 65);
+            let entries = decode_color_report(&report).expect("valid captured block");
+            assert!(state.apply_entries(&entries, now));
+        }
+        assert!(state.ready);
+        assert_eq!(state.cycles, 1);
+        let keys = state.key_colors();
+        assert_eq!(keys.len(), 81);
+        for key in [
+            "esc", "f12", "del", "a", "space", "up", "right", "pageup", "home",
+        ] {
+            assert_eq!(keys[key], [0xa8, 0, 0], "wrong colour for {key}");
+        }
+        assert!(keys.values().all(|rgb| *rgb == [0xa8, 0, 0]));
+        assert!(!keys.contains_key("prtsc"));
+        assert!(!keys.contains_key("knob"));
+        assert_eq!(state.lit_keys(), 81);
+    }
+
+    #[test]
+    fn real_capture_extra_0x6e_address_is_decoded_but_not_a_key() {
+        // Block 0x60 at 02:08:55.156 (glittering mode) has a non-zero value at
+        // 0x6E (74, 102, 89). 0x6E is not in the vendor 81-key layout, so it
+        // must decode normally but never be painted onto a GUI key.
+        let report = decode_hex(
+            "006090c5ac610000006202020163160900646a5000655319bb6644623b670078ef68000000690000006a0000006b0000006c0000006d0000006e4a66596f000000",
+        );
+        let entries = decode_color_report(&report).unwrap();
+        assert!(entries.contains(&(0x6e, [0x4a, 0x66, 0x59])));
+        let mut state = LiveRgbState::default();
+        assert!(state.apply_entries(&entries, Instant::now()));
+        let keys = state.key_colors();
+        assert_eq!(keys.len(), 81);
+        assert_eq!(keys.get("fn"), Some(&[0x90, 0xc5, 0xac]));
+        assert_eq!(keys.get("left"), Some(&[22, 9, 0]));
+        assert_eq!(keys.get("right"), Some(&[0x44, 0x62, 0x3b]));
+        assert!(!keys.contains_key("prtsc"));
+        assert!(!keys.contains_key("knob"));
     }
 }

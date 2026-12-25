@@ -332,12 +332,14 @@ impl GuiApp {
         };
         // Prefer real colours read from the keyboard (Device -> Host, ~6 Hz);
         // otherwise simulate from calibrated palettes (bundle GIF previews).
+        // While live data is present, only raw device colours are drawn: local
+        // per-key overrides and WB/gamma correction never replace them.
         let live = self.live_colors();
         let mut colors = BTreeMap::new();
         for (index, id) in ids.iter().enumerate() {
             let live_rgb = live.as_ref().and_then(|map| map.get(*id).copied());
-            let raw = if let Some(rgb) = live_rgb {
-                rgb
+            let raw = if live.is_some() {
+                live_rgb.unwrap_or([0, 0, 0])
             } else if let Some(over) = self
                 .profile
                 .per_key_rgb
@@ -352,7 +354,7 @@ impl GuiApp {
                     pulse,
                 )
             };
-            let shown = if self.settings.preview_corrected && live_rgb.is_none() {
+            let shown = if self.settings.preview_corrected && live.is_none() {
                 self.settings.rgb_correction.apply(raw)
             } else {
                 raw

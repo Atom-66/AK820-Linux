@@ -103,18 +103,18 @@ pub const PER_KEY_TABLE_LEN: usize = PER_KEY_BLOCKS as usize * PAYLOAD_LEN;
 /// is the vendor `light_index` (from `rgb-keyboard.xml`); 81 keys occupy the
 /// first 81 records and the remaining slots stay zero.
 pub const PER_KEY_LAYOUT: [u8; PER_KEY_RECORDS] = [
-    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x6e, 0x77, 0x13,
-    0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x67, 0x75, 0x25, 0x26,
-    0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x43, 0x76, 0x37, 0x38, 0x39,
-    0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x55, 0x79, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
-    0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x65, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x62, 0x63,
-    0x64, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x77, 0x13, 0x14,
+    0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x67, 0x75, 0x25, 0x26, 0x27,
+    0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x43, 0x76, 0x37, 0x38, 0x39, 0x3a,
+    0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x55, 0x79, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e,
+    0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x65, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x62, 0x63, 0x64,
+    0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// Maps the GUI key id to the vendor `light_index` (0 when the key has no LED
-/// entry in the captured per-key table, e.g. knob/TFT/PrtSc).
+/// Maps the GUI key id to the vendor `light_index` (None for controls without
+/// a key LED entry in the captured 81-key `rgb-keyboard.xml` table: knob, TFT).
 pub fn gui_key_light_index(key_id: &str) -> Option<u8> {
     let index = match key_id {
         "esc" => 1,
@@ -130,7 +130,6 @@ pub fn gui_key_light_index(key_id: &str) -> Option<u8> {
         "f10" => 11,
         "f11" => 12,
         "f12" => 13,
-        "prtsc" => 0x6e,
         "del" => 119,
         "grave" => 19,
         "1" => 20,
@@ -210,9 +209,9 @@ pub const COLOR_REPORT_LEN: usize = 65;
 /// The complete live colour table covers `0x00..=0x8F` in nine 16-entry
 /// blocks returned cyclically by the device (~6 Hz full cycles).
 pub const COLOR_TABLE_ENTRIES: usize = 144;
-/// Number of physical LED keys reported in the live colour table (`0x00..=0x51`
-/// in REPORT.md; the 82 mapped indices are spread across `0x00..=0x79`).
-pub const COLOR_KEY_COUNT: usize = 82;
+/// Number of physical LED keys reported in the live colour table (81 keys from
+/// the vendor `rgb-keyboard.xml`; the extra live address `0x6E` is not a key).
+pub const COLOR_KEY_COUNT: usize = 81;
 
 /// Decodes one `GET_FEATURE` colour block: 65 bytes with report ID `0x00`,
 /// then 16 `[index, R, G, B]` records whose indices are sequential and aligned
@@ -1063,9 +1062,10 @@ mod tests {
         assert_eq!(&green[..4], &[0x01, 0x00, 0xfe, 0x00]);
         let blue = per_key_table(&[(1, Rgb { r: 0, g: 0, b: 255 })]).unwrap();
         assert_eq!(&blue[..4], &[0x01, 0x00, 0x00, 0xfe]);
-        // Key A = light_index 0x38 at record 46 (byte offset 184) after PrtSc in the layout.
+        // Key A = light_index 0x38 at record 45 (byte offset 180) in the
+        // captured 81-key table (no PrtSc entry at 0x6E).
         let a_red = per_key_table(&[(0x38, Rgb { r: 255, g: 0, b: 0 })]).unwrap();
-        assert_eq!(&a_red[184..188], &[0x38, 0xfe, 0x00, 0x00]);
+        assert_eq!(&a_red[180..184], &[0x38, 0xfe, 0x00, 0x00]);
         assert!(per_key_table(&[(0xff, Rgb { r: 1, g: 2, b: 3 })]).is_err());
     }
 
@@ -1075,8 +1075,9 @@ mod tests {
         assert_eq!(frames.len(), 10);
         assert_eq!(&frames[0].payload[..2], &[0x04, OP_REALTIME_BEGIN]);
         assert_eq!(frames[0].payload[8], 0x08);
-        // Key A = light_index 0x38 sits in block 2, record 14 (offset 56).
-        assert_eq!(frames[3].payload[56..60], [0x38, 0xfe, 0x00, 0x00]);
+        // Key A = light_index 0x38 sits in block 2, record 13 (offset 52),
+        // matching the captured table byte offset 180.
+        assert_eq!(frames[3].payload[52..56], [0x38, 0xfe, 0x00, 0x00]);
         assert!(frames[1..9].iter().all(|f| f.payload.len() == 64));
         assert_eq!(&frames[9].payload[..2], &[0x04, OP_COMMIT]);
     }
@@ -1094,10 +1095,11 @@ mod tests {
             .collect();
         layout.sort_unstable();
         assert_eq!(indices, layout);
-        assert_eq!(indices.len(), 82);
+        assert_eq!(indices.len(), 81);
         assert_eq!(gui_key_light_index("knob"), None);
         assert_eq!(gui_key_light_index("tft"), None);
-        assert_eq!(gui_key_light_index("prtsc"), Some(0x6e));
+        assert_eq!(gui_key_light_index("prtsc"), None);
+        assert!(!PER_KEY_LAYOUT.contains(&0x6e));
     }
 
     #[test]
@@ -1186,7 +1188,7 @@ mod tests {
     }
 
     #[test]
-    fn all_82_live_color_indices_map_to_physical_keys() {
+    fn all_81_live_color_indices_map_to_physical_keys() {
         let mut mapped = 0usize;
         for key in crate::model::all_key_ids() {
             if let Some(index) = gui_key_light_index(key) {
@@ -1198,7 +1200,8 @@ mod tests {
             }
         }
         assert_eq!(mapped, COLOR_KEY_COUNT);
-        assert_eq!(gui_key_light_index("prtsc"), Some(0x6e));
+        assert_eq!(gui_key_light_index("prtsc"), None);
+        assert_eq!(gui_key_light_index("knob"), None);
         assert!(light_mode_supports_single(1));
         assert!(light_mode_supports_single(7));
         assert!(!light_mode_supports_single(6));

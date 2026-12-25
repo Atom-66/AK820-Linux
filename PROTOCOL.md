@@ -498,9 +498,11 @@ records `[light_index, R, G, B]` in sequential index order, covering
 `0x00..0x8F` (base `0x00`, `0x10`, … `0x80`). ACK echoes such as `00 04 20 00
 01 …` / `00 04 02 00 01 …` are not colour blocks.
 
-82 of those indices are physical LED keys (the same `light_index` values used
-by the per-key table, plus `PrtSc = 0x6E`); `protocol::gui_key_light_index`
-maps them to GUI key ids and `protocol::decode_color_report` decodes a block
+81 of those indices are the physical key LEDs from the vendor
+`rgb-keyboard.xml` layout (the same `light_index` values used by the per-key
+table); the extra live address `0x6E` is not a keycap in the 81-key 75% layout
+and is ignored (it is not PrtSc). `protocol::gui_key_light_index` maps the 81
+key indices to GUI key ids and `protocol::decode_color_report` decodes a block
 (rejecting ACKs and non-sequential indices). `src/live_rgb.rs` polls the
 control interface in a background thread at ~18 ms per request while idle and
 pauses during command writes; when no device is present (or in `--dry-run`)
