@@ -1,18 +1,22 @@
 //! Background Device -> Host colour synchronization.
 //!
-//! The vendor application polls the control HID collection with
-//! `GET_FEATURE` (`DeviceIoControl 0xB0192`) using an all-zero 65-byte buffer.
-//! The keyboard answers with nine cyclically rotating 16-entry colour blocks
-//! (`0x00` + 16 × `[index, R, G, B]`, report ID `0x00`) covering the full
-//! `0x00..=0x8F` table at roughly 6 complete cycles per second. 81 of those
-//! indices are the physical key LEDs from the vendor `rgb-keyboard.xml`
+//! Reading the live per-key LED colours is a vendor transaction on the
+//! control HID collection (`usage_page 0xFF13`), not a passive `GET_FEATURE`.
+//! The poller sends `SET_FEATURE` command `04 F5` with `payload[8] = 0x09`
+//! (nine blocks), drains the command echo/ACK with `GET_FEATURE`, reads nine
+//! 65-byte blocks (`0x00` report ID + 16 × `[index, R, G, B]`) covering the
+//! full `0x00..=0x8F` table, and closes with `SET_FEATURE` `04 02`
+//! (commit/save) plus its ACK before starting the next `04 F5` cycle. 81 of
+//! those indices are the physical key LEDs from the vendor `rgb-keyboard.xml`
 //! (`protocol::gui_key_light_index`); the extra live address `0x6E` is not a
-//! key and is ignored.
+//! key and is ignored. A passive `GET_FEATURE` (no preceding `04 F5`) returns
+//! only the last echo or all-zero bytes.
 //!
-//! The poller keeps the UI non-blocking: a daemon thread reads blocks, merges
-//! them into a shared table and stores a timestamp. When the device is absent
-//! the GUI marks simulated effect palettes as `OFFLINE FALLBACK`; while a
-//! keyboard is connected only real `GET_FEATURE` colours are shown.
+//! The poller keeps the UI non-blocking: a daemon thread runs the query
+//! transaction, merges blocks into a shared table and stores a timestamp.
+//! When the device is absent the GUI marks simulated effect palettes as
+//! `OFFLINE FALLBACK`; while a keyboard is connected only real queried
+//! colours are shown.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,12 +29,23 @@ use hidapi::HidDevice;
 use crate::device;
 use crate::model;
 use crate::protocol::{
-    decode_color_report, gui_key_light_index, COLOR_KEY_COUNT, COLOR_TABLE_ENTRIES,
+    decode_color_report, gui_key_light_index, wire, CMD_CLASS, COLOR_KEY_COUNT,
+    COLOR_TABLE_ENTRIES, OP_COMMIT, OP_READ_COLORS, PAYLOAD_LEN, WIRE_LEN,
 };
 
-/// Delay between consecutive `GET_FEATURE` requests. Nine blocks × 18 ms ≈
-/// 162 ms per complete table, matching the captured ~6 Hz full-cycle rate.
-pub const POLL_INTERVAL_MS: u64 = 18;
+/// Delay between consecutive `GET_FEATURE` reads while collecting the nine
+/// colour blocks (captured vendor bursts are ~5–6 ms apart). With the ACK
+/// reads and `04 02` commit, one full refresh takes roughly 100–160 ms
+/// (~6–8 Hz), matching the captured vendor live preview.
+pub const POLL_INTERVAL_MS: u64 = 8;
+/// Pause after sending `04 F5` before reading its echo/ACK (captured ~6 ms).
+const QUERY_ACK_DELAY_MS: u64 = 5;
+/// Pause before sending the closing `04 02` commit (captured ~37 ms).
+const SAVE_DELAY_MS: u64 = 30;
+/// Non-block responses (short echo, ACK) tolerated before the first block.
+const MAX_DRAIN_READS: u8 = 6;
+/// Number of 64-byte colour blocks returned by `04 F5` (`payload[8] = 9`).
+const LIVE_BLOCKS: u8 = 9;
 /// Back-off after a read/open error before retrying the HID interface.
 pub const RETRY_INTERVAL_MS: u64 = 500;
 /// A live colour table is considered fresh for this long.
@@ -390,228 +405,200 @@ impl ColorSource for ReplaySource {
     }
 }
 
-/// Invalid reports tolerated on one interface before probing the next HID
-/// collection. Some collections answer GET_FEATURE with command echoes or
-/// ACKs instead of the live colour table; probing must not stop at the first
-/// openable interface.
-const INVALID_REPORTS_BEFORE_ROTATE: u32 = 12;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LiveCandidate {
-    path: String,
-    usage_page: u16,
-    usage: u16,
+/// `SET_FEATURE` report that starts a live per-key colour read: `04 F5` with
+/// `payload[8] = 9` (nine 64-byte data blocks follow the ACK).
+fn live_query_wire() -> [u8; WIRE_LEN] {
+    let mut payload = [0u8; PAYLOAD_LEN];
+    payload[0] = CMD_CLASS;
+    payload[1] = OP_READ_COLORS;
+    payload[8] = LIVE_BLOCKS;
+    wire(&payload)
 }
 
-/// Unique HID interfaces ordered for live-colour probing. Vendor-defined
-/// collections are tried before the keyboard boot interface; the control
-/// collection is attempted last among them because its GET_FEATURE replies
-/// can be command ACKs, while the colour table may live on another vendor
-/// collection.
-fn live_candidates(interfaces: &[device::Interface]) -> Vec<LiveCandidate> {
-    let mut by_path: std::collections::BTreeMap<String, (u8, LiveCandidate)> =
-        std::collections::BTreeMap::new();
-    for interface in interfaces {
-        let path = interface.path_display();
-        let rank = if interface.usage_page >= 0xff00 {
-            if interface.usage_page == device::USAGE_PAGE_CONTROL {
-                2
+/// `SET_FEATURE` report that commits/ends the `04 F5` read transaction
+/// (`04 02`), matching the captured vendor sequence.
+fn live_save_wire() -> [u8; WIRE_LEN] {
+    let mut payload = [0u8; PAYLOAD_LEN];
+    payload[0] = CMD_CLASS;
+    payload[1] = OP_COMMIT;
+    wire(&payload)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QueryPhase {
+    Idle,
+    Reading { drains: u8, blocks: u8 },
+    Saving,
+}
+
+fn next_query_phase(phase: QueryPhase, valid_block: bool) -> QueryPhase {
+    match phase {
+        QueryPhase::Reading { drains, blocks } if valid_block => {
+            let blocks = blocks + 1;
+            if blocks >= LIVE_BLOCKS {
+                QueryPhase::Saving
             } else {
-                0
-            }
-        } else if interface.usage_page == 0 {
-            1
-        } else {
-            3
-        };
-        let candidate = LiveCandidate {
-            path: path.clone(),
-            usage_page: interface.usage_page,
-            usage: interface.usage,
-        };
-        match by_path.get(&path) {
-            Some((old_rank, _)) if *old_rank <= rank => {}
-            _ => {
-                by_path.insert(path, (rank, candidate));
+                QueryPhase::Reading { drains, blocks }
             }
         }
+        QueryPhase::Reading { drains, blocks } if blocks == 0 && drains < MAX_DRAIN_READS => {
+            QueryPhase::Reading {
+                drains: drains + 1,
+                blocks: 0,
+            }
+        }
+        QueryPhase::Reading { .. } => QueryPhase::Idle,
+        other => other,
     }
-    if by_path.values().any(|(rank, _)| *rank <= 2) {
-        // Prefer vendor-defined collections when the device exposes any;
-        // avoid sending GET_FEATURE to the boot keyboard interface.
-        by_path.retain(|_, (rank, _)| *rank <= 2);
-    }
-    let mut candidates: Vec<(u8, LiveCandidate)> = by_path.into_values().collect();
-    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.path.cmp(&b.1.path)));
-    candidates
-        .into_iter()
-        .map(|(_, candidate)| candidate)
-        .collect()
-}
-
-fn discover_candidates() -> Result<Vec<LiveCandidate>, String> {
-    let mut api = device::api()?;
-    let _ = api.refresh_devices();
-    let interfaces = device::find_interfaces(&api);
-    Ok(live_candidates(&interfaces))
 }
 
 struct HidSource {
     shared: SharedLive,
-    candidates: Vec<LiveCandidate>,
-    cursor: usize,
-    device: Option<(HidDevice, LiveCandidate)>,
-    invalid_streak: u32,
-    locked_path: Option<String>,
+    device: Option<(HidDevice, String)>,
+    phase: QueryPhase,
 }
 
 impl HidSource {
     fn new(shared: SharedLive) -> Self {
         Self {
             shared,
-            candidates: Vec::new(),
-            cursor: 0,
             device: None,
-            invalid_streak: 0,
-            locked_path: None,
+            phase: QueryPhase::Idle,
         }
     }
+}
 
-    fn open_candidate(candidate: &LiveCandidate) -> Result<HidDevice, String> {
-        let api = device::api()?;
-        device::open_path(&api, &candidate.path).map_err(|error| {
-            format!(
-                "{error} (usage_page=0x{:04x} usage=0x{:04x})",
-                candidate.usage_page, candidate.usage
-            )
-        })
-    }
-
-    fn refresh_candidates_keeping_lock(&mut self) -> Result<bool, String> {
-        self.candidates = discover_candidates()?;
-        if let Some(locked) = &self.locked_path {
-            if let Some(index) = self.candidates.iter().position(|c| &c.path == locked) {
-                self.cursor = index;
-            } else {
-                self.locked_path = None;
-            }
-        }
-        if self.candidates.is_empty() {
-            self.cursor = 0;
-            return Ok(false);
-        }
-        if self.cursor >= self.candidates.len() {
-            self.cursor = 0;
-        }
-        Ok(true)
-    }
-
-    fn advance_candidate(&mut self) {
-        if self.candidates.is_empty() {
-            return;
-        }
-        self.cursor = (self.cursor + 1) % self.candidates.len();
-        self.invalid_streak = 0;
-    }
+fn open_control() -> Result<Option<(HidDevice, String)>, String> {
+    let mut api = device::api()?;
+    let _ = api.refresh_devices();
+    let interfaces = device::find_interfaces(&api);
+    let Some(interface) = device::select_control(&interfaces) else {
+        return Ok(None);
+    };
+    let path = interface.path_display();
+    let control = device::open_interface(&api, interface)?;
+    Ok(Some((control, path)))
 }
 
 impl ColorSource for HidSource {
     fn poll(&mut self) -> PollReply {
         let debug = std::env::var_os("AK820_LIVE_DEBUG").is_some();
-        if self.candidates.is_empty() {
-            match self.refresh_candidates_keeping_lock() {
-                Ok(true) => {}
-                Ok(false) => return PollReply::NoDevice,
+        if self.device.is_none() {
+            match open_control() {
+                Ok(Some((device, path))) => {
+                    if debug {
+                        eprintln!("ak820-live: opened control interface {path}");
+                    }
+                    if let Ok(mut state) = self.shared.lock() {
+                        state.device_path = Some(path.clone());
+                        state.error = None;
+                    }
+                    self.device = Some((device, path));
+                    self.phase = QueryPhase::Idle;
+                }
+                Ok(None) => return PollReply::NoDevice,
                 Err(error) => return PollReply::Error(error),
             }
         }
-        if self.device.is_none() {
-            let mut last_error = None;
-            let mut opened = false;
-            for _ in 0..self.candidates.len() {
-                if self.cursor >= self.candidates.len() {
-                    self.cursor = 0;
+        let path = match &self.device {
+            Some((_, path)) => path.clone(),
+            None => return PollReply::NoDevice,
+        };
+        let mut buffer = [0u8; 65];
+
+        match self.phase {
+            QueryPhase::Idle => {
+                // A passive GET_FEATURE returns echoes/zeros; the live table
+                // is only produced after the vendor `04 F5` read command.
+                let write = self
+                    .device
+                    .as_ref()
+                    .map(|(device, _)| device.send_feature_report(&live_query_wire()));
+                if let Some(Err(error)) = write {
+                    self.device = None;
+                    self.phase = QueryPhase::Idle;
+                    return PollReply::Error(format!("{path}: {error} (04 F5 live colour query)"));
                 }
-                let candidate = self.candidates[self.cursor].clone();
-                match Self::open_candidate(&candidate) {
-                    Ok(hid) => {
-                        if debug {
-                            eprintln!(
-                                "ak820-live: opened {} usage_page=0x{:04x} usage=0x{:04x}",
-                                candidate.path, candidate.usage_page, candidate.usage
-                            );
-                        }
-                        if let Ok(mut state) = self.shared.lock() {
-                            state.device_path = Some(candidate.path.clone());
-                            state.error = None;
-                        }
-                        self.device = Some((hid, candidate));
-                        self.invalid_streak = 0;
-                        opened = true;
-                        break;
-                    }
-                    Err(error) => {
-                        last_error = Some(error);
-                        self.cursor = (self.cursor + 1) % self.candidates.len();
-                    }
+                if debug {
+                    eprintln!("ak820-live: sent 04 F5 (9 blocks) on {path}");
                 }
+                self.phase = QueryPhase::Reading {
+                    drains: 0,
+                    blocks: 0,
+                };
+                thread::sleep(Duration::from_millis(QUERY_ACK_DELAY_MS));
             }
-            if !opened {
-                self.candidates.clear();
-                return match last_error {
-                    Some(error) => PollReply::Error(error),
+            QueryPhase::Saving => {
+                thread::sleep(Duration::from_millis(SAVE_DELAY_MS));
+                let write = self
+                    .device
+                    .as_ref()
+                    .map(|(device, _)| device.send_feature_report(&live_save_wire()));
+                if let Some(Err(error)) = write {
+                    self.device = None;
+                    self.phase = QueryPhase::Idle;
+                    return PollReply::Error(format!("{path}: {error} (04 02 commit)"));
+                }
+                self.phase = QueryPhase::Idle;
+                thread::sleep(Duration::from_millis(QUERY_ACK_DELAY_MS));
+                return match self
+                    .device
+                    .as_ref()
+                    .map(|(device, _)| device.get_feature_report(&mut buffer))
+                {
+                    Some(Ok(read)) => {
+                        let raw = buffer[..read.min(buffer.len())].to_vec();
+                        if debug {
+                            eprintln!("ak820-live: 04 02 ACK raw16={}", hex_preview(&raw));
+                        }
+                        PollReply::Report { raw, entries: None }
+                    }
+                    Some(Err(error)) => {
+                        let message = format!("{path}: {error}");
+                        self.device = None;
+                        PollReply::Error(message)
+                    }
                     None => PollReply::NoDevice,
                 };
             }
+            QueryPhase::Reading { .. } => {}
         }
-        let Some((hid, candidate)) = self.device.as_ref() else {
-            return PollReply::NoDevice;
-        };
-        let path = candidate.path.clone();
-        let mut buffer = [0u8; 65];
-        match hid.get_feature_report(&mut buffer) {
-            Ok(read) => {
+
+        let read = self
+            .device
+            .as_ref()
+            .map(|(device, _)| device.get_feature_report(&mut buffer));
+        match read {
+            Some(Ok(read)) => {
                 let raw = buffer[..read.min(buffer.len())].to_vec();
                 let entries = decode_color_report(&raw);
-                if entries.is_some() {
-                    if self.locked_path.as_deref() != Some(path.as_str()) {
-                        self.locked_path = Some(path.clone());
-                        if debug && self.shared.lock().is_ok() {
-                            eprintln!(
-                                "ak820-live: live colour table on {} usage_page=0x{:04x} usage=0x{:04x}",
-                                path, candidate.usage_page, candidate.usage
-                            );
-                        }
-                    }
-                    self.invalid_streak = 0;
-                } else {
-                    self.invalid_streak += 1;
-                    if self.locked_path.is_none()
-                        && self.invalid_streak >= INVALID_REPORTS_BEFORE_ROTATE
-                    {
-                        self.device = None;
-                        self.advance_candidate();
-                    }
+                if let QueryPhase::Reading { .. } = self.phase {
+                    self.phase = next_query_phase(self.phase, entries.is_some());
                 }
                 PollReply::Report { raw, entries }
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 let message = format!("{path}: {error}");
                 self.device = None;
-                if self.locked_path.is_some() {
-                    // A single failed read may be a transient unplug or USB
-                    // error; retry the same collection on the next poll.
-                    self.locked_path = None;
-                }
-                self.advance_candidate();
+                self.phase = QueryPhase::Idle;
                 PollReply::Error(message)
             }
+            None => PollReply::NoDevice,
         }
     }
 
     fn release(&mut self) {
         self.device = None;
+        self.phase = QueryPhase::Idle;
     }
+}
+
+fn hex_preview(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
@@ -723,39 +710,87 @@ mod tests {
     }
 
     #[test]
-    fn live_probe_prefers_vendor_collections_and_dedupes_paths() {
-        let iface = |path: &str, page: u16, usage: u16, interface: i32| device::Interface {
-            path: std::ffi::CString::new(path).expect("path"),
-            vendor_id: 0x0c45,
-            product_id: 0x8009,
-            product: Some("AK820".to_owned()),
-            usage_page: page,
-            usage,
-            interface,
-        };
-        let interfaces = vec![
-            iface("/dev/hidraw4", 0x0001, 0x0006, 0),
-            iface("/dev/hidraw7", 0x0000, 0x0001, 1),
-            iface("/dev/hidraw7", 0xffff, 0x0001, 1),
-            iface("/dev/hidraw8", 0xff68, 0x0001, 2),
-            iface("/dev/hidraw9", 0xff13, 0x0001, 3),
-        ];
-        let observed: Vec<(String, u16)> = live_candidates(&interfaces)
-            .into_iter()
-            .map(|candidate| (candidate.path, candidate.usage_page))
-            .collect();
+    fn live_query_and_save_report_frames_match_capture() {
+        let query = live_query_wire();
+        assert_eq!(query.len(), WIRE_LEN);
         assert_eq!(
-            observed,
-            vec![
-                ("/dev/hidraw7".to_owned(), 0xffff),
-                ("/dev/hidraw8".to_owned(), 0xff68),
-                ("/dev/hidraw9".to_owned(), 0xff13),
-            ]
+            &query[..10],
+            &[0x00, 0x04, 0xf5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09]
         );
-        // Without vendor collections the boot interface is still a fallback.
-        let fallback = live_candidates(&interfaces[..2]);
-        assert_eq!(fallback.len(), 1);
-        assert_eq!(fallback[0].path, "/dev/hidraw7");
+        assert!(query[10..].iter().all(|byte| *byte == 0));
+        let save = live_save_wire();
+        assert_eq!(
+            &save[..10],
+            &[0x00, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        );
+        assert!(save[10..].iter().all(|byte| *byte == 0));
+
+        // The captured 9-byte echo and 65-byte ACK are not colour blocks.
+        let short_echo = decode_hex("0004f5000000000000");
+        assert!(decode_color_report(&short_echo).is_none());
+        let ack = decode_hex(
+            "0004f50001000000000900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        );
+        assert_eq!(ack.len(), 65);
+        assert!(decode_color_report(&ack).is_none());
+    }
+
+    #[test]
+    fn live_query_phase_skips_acks_collects_nine_blocks_then_saves() {
+        let mut phase = QueryPhase::Reading {
+            drains: 0,
+            blocks: 0,
+        };
+        // Short echo + 65-byte ACK are drained without counting blocks.
+        phase = next_query_phase(phase, false);
+        phase = next_query_phase(phase, false);
+        assert_eq!(
+            phase,
+            QueryPhase::Reading {
+                drains: 2,
+                blocks: 0
+            }
+        );
+        for block in 0..LIVE_BLOCKS {
+            phase = next_query_phase(phase, true);
+            if block + 1 < LIVE_BLOCKS {
+                assert_eq!(
+                    phase,
+                    QueryPhase::Reading {
+                        drains: 2,
+                        blocks: block + 1
+                    }
+                );
+            }
+        }
+        assert_eq!(phase, QueryPhase::Saving);
+        // Too many non-block replies before the first block abort to Idle.
+        let mut flooding = QueryPhase::Reading {
+            drains: 0,
+            blocks: 0,
+        };
+        for _ in 0..MAX_DRAIN_READS {
+            flooding = next_query_phase(flooding, false);
+        }
+        assert_eq!(
+            flooding,
+            QueryPhase::Reading {
+                drains: 6,
+                blocks: 0
+            }
+        );
+        assert_eq!(next_query_phase(flooding, false), QueryPhase::Idle);
+        // Malformed reply in the middle of the block stream restarts.
+        assert_eq!(
+            next_query_phase(
+                QueryPhase::Reading {
+                    drains: 0,
+                    blocks: 4
+                },
+                false
+            ),
+            QueryPhase::Idle
+        );
     }
 
     impl ColorSource for CountingSource {

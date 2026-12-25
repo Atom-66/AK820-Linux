@@ -585,7 +585,7 @@ impl GuiApp {
                                 } else {
                                     trf!(
                                         lang,
-                                        "Connected — waiting for live GET_FEATURE (requests {}, raw {}; probing all HID collections).",
+                                        "Connected — waiting for live GET_FEATURE (requests {}, raw {}; 04 F5 colour read cycle in progress).",
                                         live_state.requests,
                                         live_state.raw_hex16()
                                     )

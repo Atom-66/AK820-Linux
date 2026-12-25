@@ -28,6 +28,9 @@ pub const CMD_CLASS: u8 = 0x04;
 pub const OP_BEGIN: u8 = 0x18;
 pub const OP_LIGHT_DATA: u8 = 0x13;
 pub const OP_COMMIT: u8 = 0x02;
+/// Live per-key colour read query (`04 F5`, `payload[8] = 9` blocks); passive
+/// `GET_FEATURE` without this command only returns echoes/zeros.
+pub const OP_READ_COLORS: u8 = 0xF5;
 pub const OP_SAVE: u8 = 0xf0;
 pub const OP_SCREEN_RTC: u8 = 0x28;
 /// Macro write / lighting profile transaction begin (`04 19`).

@@ -328,16 +328,13 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   fire a pulse when a key is clicked on the preview or run a periodic demo
   from the centre `G`/`H` keys. When the keyboard is connected (also in
   `--dry-run`, which only blocks writes), colours are synchronized live from
-  the device via background `GET_FEATURE` reports (65-byte Windows report
-  `00` + 16 × `[index, R, G, B]` or the 64-byte payload Linux hidraw returns
-  for the unnumbered report; nine rotating blocks covering `0x00..0x8F` at
-  ~6 Hz, 81 key LEDs mapped 1:1 from the vendor 75% layout; extra live address
-  `0x6E` is not a key). The poller discovers every unique vendor HID
-  collection (`0xFFFF` vendor interface, `0xFF68` screen, `0xFF13` control),
-  probes them in order, rotates after repeated invalid/ACK replies, and locks
-  onto the one returning valid colour blocks (never the boot keyboard
-  interface when vendor collections exist). Live device colours take
-  precedence verbatim for every
+  brief `04 F5` query transaction (SET `04 F5` with `payload[8] = 9` → ACK
+  drain → nine 65-byte `GET_FEATURE` colour blocks → SET `04 02` commit + ACK;
+  65-byte Windows report `00` + 16 × `[index, R, G, B]`, or 64-byte payload
+  variant). It runs ~6–8 cycles/s on the control collection `0xFF13`; 81 key
+  LEDs are mapped 1:1 from the vendor 75% layout and extra live address `0x6E`
+  is not a key. Passive GET_FEATURE without `04 F5` returns only echoes/zeros.
+  Live device colours take precedence verbatim for every
   effect mode and are never replaced by per-key overrides or WB/gamma
   correction. While a connected keyboard's first complete table is pending,
   the preview stays unlit and shows `Waiting for live GET_FEATURE`; it never
@@ -409,8 +406,8 @@ table write (`0x11`), Win lock (`0x17`), per-key RGB table (`0x20` → 8×64 B �
 `0x02`, §7.4/§7.9), TFT PNG/GIF upload (`0x72` + 4097-byte output reports on
 `0xFF68`, §7.8), Sleep Time / Key Response Time (`0x17` data frame, §7.7) and
 the five Lighting Direction bytes (§3/§7.10), plus measured report gaps and
-the `GET_FEATURE` ACK (`payload[3] = 0x01`) and live colour polling (82-key
-`GET_FEATURE` table at ~6 Hz). These confirmed frames are wired
+the `GET_FEATURE` ACK (`payload[3] = 0x01`) and live colour polling (`04 F5`
+query + 9 × 64-byte colour blocks → `04 02`, 81 key LEDs). These confirmed frames are wired
 in both CLI and GUI; hardware transmission of the newer ones still needs
 validation on a physical keyboard. The following stay marked **Wymaga
 potwierdzenia ramki HID** (or local only):

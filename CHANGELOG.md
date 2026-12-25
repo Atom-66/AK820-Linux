@@ -5,6 +5,29 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.5] - 2026-12-25
+
+### Fixed
+
+- Real root cause of the permanently-stuck `Waiting for live GET_FEATURE`
+  preview: the live LED table is **not** a passive `GET_FEATURE` read. The
+  vendor capture (`ak820_final_frames.txt` H2D + D2H) shows a command
+  transaction on the control collection (`0xFF13`): `SET_FEATURE 04 F5` with
+  `payload[8] = 9`, drain its short echo/ACK, read nine 65-byte colour blocks
+  via `GET_FEATURE`, then `SET_FEATURE 04 02` (commit) and read its ACK.
+  Passive reads return only echoes or 65 zero bytes (and unrelated vendor
+  collections answer zeros or `Broken pipe`), which is exactly what the
+  diagnostics showed.
+- `src/live_rgb.rs` now runs that full `04 F5` query cycle on the control
+  collection at ~6–8 Hz, decoding the same nine `[index, R, G, B]` blocks and
+  keeping live colours verbatim. Removed the ineffective multi-interface
+  probing from 0.7.4 (hidraw7 EPIPE, other collections zero-filled reports).
+  Added unit tests for the exact captured `04 F5`/`04 02` report frames, the
+  drain/block/save phase machine, and the ACK-vs-block decoder boundary.
+- The waiting caption now reports that the `04 F5` colour read cycle is in
+  progress (with request count and last raw bytes); `AK820_LIVE_DEBUG=1`
+  logs the control interface, `04 F5` send, `04 02` ACK and every block.
+
 ## [0.7.4] - 2026-12-25
 
 ### Fixed

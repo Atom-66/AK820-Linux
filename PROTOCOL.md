@@ -488,15 +488,25 @@ rolling, rotating, flowing, tilt ◀=`0x01` / ▶=`0x00`. Clicking an already
 active arrow re-sent the same value; non-directional modes do not expose the
 control.
 
-### 7.11 Live colour table (`GET_FEATURE`, captured 2026-12-25 02:08:54–02:09:04)
+### 7.11 Live colour table (`04 F5` read query + `GET_FEATURE`, captured 2026-12-25)
 
-In `ak820_device_to_host_frames.txt` the vendor application polls the control
-collection with `DeviceIoControl 0xB0192` (`GET_FEATURE`) using an all-zero
-65-byte buffer. The keyboard answers with 9 cyclic colour blocks (~6 complete
-tables per second): each 65-byte report is report ID `0x00` followed by 16
-records `[light_index, R, G, B]` in sequential index order, covering
-`0x00..0x8F` (base `0x00`, `0x10`, … `0x80`). ACK echoes such as `00 04 20 00
-01 …` / `00 04 02 00 01 …` are not colour blocks.
+Reading the live per-key LEDs is a vendor transaction on the control
+collection (`usage_page 0xFF13`), not a passive `GET_FEATURE`. Replaying the
+H2D + D2H logs from `ak820_final_frames.txt` / `ak820_device_to_host_frames.txt`
+(2026-12-25 01:57:58 and 02:08:54–02:09:04) gives the exact cycle:
+
+1. `SET_FEATURE` 65 B: `00 04 F5 00 00 00 00 00 00 09 00…` (`04 F5`,
+   `payload[8] = 9` = number of data blocks);
+2. drain the short echo (`00 04 F5 00 00 00 00 00 00`) and 65-byte ACK
+   (`00 04 F5 00 01 00 00 00 00 09 …`) with `GET_FEATURE`;
+3. nine `GET_FEATURE` reads with zero 65-byte buffers return the nine cyclic
+   colour blocks: each is report ID `0x00` followed by 16 records
+   `[light_index, R, G, B]` in sequential order, covering `0x00..0x8F`
+   (bases `0x00`, `0x10`, … `0x80`);
+4. `SET_FEATURE` `00 04 02 …` (commit/end) and one `GET_FEATURE` ACK read,
+   then the next `04 F5` cycle starts. Vendor cycles take ~100–160 ms
+   (~6–8 Hz). A passive `GET_FEATURE` without `04 F5` returns only the last
+   echo or all-zero bytes (observed as the stuck `Waiting` preview).
 
 81 of those indices are the physical key LEDs from the vendor
 `rgb-keyboard.xml` layout (the same `light_index` values used by the per-key
@@ -504,14 +514,13 @@ table); the extra live address `0x6E` is not a keycap in the 81-key 75% layout
 and is ignored (it is not PrtSc). `protocol::gui_key_light_index` maps the 81
 key indices to GUI key ids and `protocol::decode_color_report` decodes a block
 (rejecting ACKs and non-sequential indices). It accepts both the 65-byte
-`00` + payload report captured on Windows and the 64-byte payload Linux
-hidraw returns for this unnumbered feature report (without the leading report
-ID). `src/live_rgb.rs` discovers every unique vendor HID collection
-(`0xFFFF`, `0xFF68`, `0xFF13`), probes them in order, rotates after repeated
-invalid/ACK replies, and locks onto the collection returning valid colour
-blocks; it polls at ~18 ms per request while idle and pauses during command
-writes, and records the raw response preview plus opened/locked collection for
-`AK820_LIVE_DEBUG=1` logs. When a keyboard is connected the GUI only shows
+`00` + payload report captured on Windows and the 64-byte payload variant.
+`src/live_rgb.rs` runs the `04 F5` query → ACK drain → nine blocks → `04 02`
+commit cycle on the control collection (`0xFF13`) in a background thread,
+pauses during command writes, and records the raw response preview plus
+opened interface for `AK820_LIVE_DEBUG=1` logs. Passive reads on the other
+vendor collections answer with zeros or `Broken pipe` (EPIPE), so the poller
+uses the control collection only. When a keyboard is connected the GUI only shows
 these live device colours (waiting unlit for the first complete table); only
 offline/no-device previews simulate calibrated effect palettes and are badged
 `OFFLINE FALLBACK`.

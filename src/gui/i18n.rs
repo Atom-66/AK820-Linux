@@ -190,8 +190,8 @@ pub const ALL_TRANSLATIONS: &[(&str, &str)] = &[
     ("OFFLINE FALLBACK", "离线回退"),
     ("Connected, live GET_FEATURE error: {}", "已连接，实时 GET_FEATURE 错误：{}"),
     (
-        "Connected — waiting for live GET_FEATURE (requests {}, raw {}; probing all HID collections).",
-        "已连接——等待实时 GET_FEATURE（请求 {}，原始 {}；正在探测所有 HID 集合）。",
+        "Connected — waiting for live GET_FEATURE (requests {}, raw {}; 04 F5 colour read cycle in progress).",
+        "已连接——等待实时 GET_FEATURE（请求 {}，原始 {}；正在执行 04 F5 颜色读取循环）。",
     ),
     ("Connected — waiting for live GET_FEATURE colour frames.", "已连接——等待实时 GET_FEATURE 颜色帧。"),
     ("OFFLINE FALLBACK: simulated effect palette, not device colours.", "离线回退：模拟效果色板，并非设备颜色。"),

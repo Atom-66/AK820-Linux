@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.4
+Version:        0.7.5
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,12 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.5-1
+- Fix live preview stuck forever: run the real vendor 04 F5 read transaction on
+  the control collection (SET 04 F5 arg8=9, drain echo/ACK, 9 x 65-byte
+  GET_FEATURE colour blocks, SET 04 02 commit + ACK) instead of passive
+  GET_FEATURE reads that only returned zeros/echoes; remove multi-interface
+  probing that hit EPIPE/zeros; add frame/phase tests.
 * Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.4-1
 - Fix live preview stuck on "Waiting for live GET_FEATURE": probe all unique
   vendor HID collections (0xFFFF/0xFF68/0xFF13), rotate on invalid ACKs and
