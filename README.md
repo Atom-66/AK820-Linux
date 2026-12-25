@@ -311,9 +311,12 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   and the `ak820-sync.timer` status pill; technical tables live in
   Diagnostics,
 * **Lighting** — live visual keyboard preview matching the physical 75%
-  layout (top row `Esc F1–F12 Del Knob`; right column `Home`, `PgUp`,
-  `PgDn`; TFT tile lower-right below `PgDn`, right of `↑`), reacting to effect
-  (all 20 modes), colour picker/HEX, colour mode, brightness, speed and
+  exploded layout (top row `Esc | F1–F4 | F5–F8 | F9–F12 | Del | Knob` with
+  gaps; 0.25u gap below the F-row; standalone round knob aligned to the
+  `Home`/`PgUp`/`PgDn` column; 0.5u bezel gap with `C/W/B` indicator LEDs;
+  `Up` above `Down`, TFT tile right of `Up` / above `Right` in the
+  navigation column; arrow cluster separated from right `Ctrl`), reacting to
+  effect (all 20 modes), colour picker/HEX, colour mode, brightness, speed and
   direction, with optional R/G/B white-balance gain and gamma correction (raw
   vs corrected switch). Preview axes come from key geometry: static is
   motionless for both single colour and rainbow (rainbow columns left→right),
@@ -323,13 +326,18 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   the five captured modes (scrolling, rolling, rotating, flowing, tilt) and
   reverse the motion. Reactive modes (`singleon`, `explode`, `launch`, `ripples`)
   fire a pulse when a key is clicked on the preview or run a periodic demo
-  from the centre `G`/`H` keys. When the keyboard is connected (and not in
-  `--dry-run`), colours are synchronized live from the device via background
-  `GET_FEATURE` reports (65 B = `00` + 16 × `[index, R, G, B]`, nine rotating
-  blocks covering `0x00..0x8F` at ~6 Hz, 81 key LEDs mapped 1:1 from the
-  vendor 75% layout; extra live address `0x6E` is not a key); raw device
-  colours take precedence over per-key overrides and WB/gamma correction.
-  Otherwise calibrated palettes derived from the capture previews are shown.
+  from the centre `G`/`H` keys. When the keyboard is connected (also in
+  `--dry-run`, which only blocks writes), colours are synchronized live from
+  the device via background `GET_FEATURE` reports (65-byte Windows report
+  `00` + 16 × `[index, R, G, B]` or the 64-byte payload Linux hidraw returns
+  for the unnumbered report; nine rotating blocks covering `0x00..0x8F` at
+  ~6 Hz, 81 key LEDs mapped 1:1 from the vendor 75% layout; extra live address
+  `0x6E` is not a key). Live device colours take precedence verbatim for every
+  effect mode and are never replaced by per-key overrides or WB/gamma
+  correction. While a connected keyboard's first complete table is pending,
+  the preview stays unlit and shows `Waiting for live GET_FEATURE`; it never
+  displays simulated colours. Only with no device/dry-run offline does the UI
+  simulate the effect palettes, clearly badged `OFFLINE FALLBACK`.
   Single color is disabled for `06_colourful` and `08_spectrum`
   (`NO_SINGLE_SUPPORT`).
 * **Per-Key RGB** — dedicated interactive 75% keyboard editor with group

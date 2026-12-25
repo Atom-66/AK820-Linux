@@ -1,17 +1,22 @@
 //! Interactive 75% AK820 Pro keyboard widget shared by the RGB preview,
-//! per-key editor and key remapping view. Supports click, click-and-drag
-//! painting across keys, selection rings, changed-key markers and badges.
+//! per-key editor and key remapping view. The exploded physical layout
+//! matches the real board: separate F-row groups (Esc | F1–F4 | F5–F8 |
+//! F9–F12 | Del), a standalone round knob aligned to the right navigation
+//! column, a 0.5u bezel gap carrying the C/W/B indicator LEDs, the TFT tile
+//! directly above Right / right of Up, and an arrow cluster separated from
+//! the modifiers.
 //!
-//! Keycaps stay dark with a subtle tint of the LED colour and coloured
-//! legends (instead of filling the whole cap with a flat orange block), the
-//! knob is drawn as a standalone round dial with its label centred inside,
-//! and the TFT tile is a readable 1:1 square above the right arrow key.
+//! Keycaps stay dark with a clear tint of the LED colour and coloured
+//! legends, the knob is drawn as a standalone round dial, and the TFT tile
+//! is a readable square inside its cell.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 
-use crate::model::{Keycap, KEYBOARD_UNITS, KEY_ROWS};
+use crate::model::{
+    Keycap, KEYBOARD_HEIGHT_UNITS, KEYBOARD_UNITS, KEY_ROWS, LED_INDICATORS, LED_INDICATOR_X,
+};
 
 use super::theme::{ACCENT, BORDER, BORDER_STRONG, CARD, KEY_BG, MUTED, ON_ACCENT, TEXT};
 
@@ -77,10 +82,11 @@ fn truncate(text: &str, max_chars: usize) -> String {
 
 fn draw_tft_tile(ui: &egui::Ui, rect: Rect, render: &KeyboardRender<'_>, selected: bool) {
     let painter = ui.painter();
-    // Slightly larger than a 1u key (the 0.85" panel sits above the right
-    // arrow) but still inside the cell with a small breathing gap.
-    let side = rect.height().max(rect.width()) + 1.5;
-    let screen = Rect::from_center_size(rect.center(), Vec2::splat(side.max(12.0)));
+    // Square panel sitting inside the cell directly above Right and to the
+    // right of Up (aligned with the Home/PgUp/PgDn column), with a small inset
+    // so it never bleeds into the neighbouring keycaps.
+    let side = (rect.width().min(rect.height()) * 0.96).max(12.0);
+    let screen = Rect::from_center_size(rect.center(), Vec2::splat(side));
     painter.rect_filled(screen, 4.0, Color32::from_rgb(0x08, 0x0a, 0x0e));
     painter.rect_stroke(
         screen,
@@ -116,19 +122,21 @@ fn draw_tft_tile(ui: &egui::Ui, rect: Rect, render: &KeyboardRender<'_>, selecte
     }
 }
 
-fn draw_knob(ui: &egui::Ui, rect: Rect, color: Option<Color32>, selected: bool) {
+fn draw_knob(ui: &egui::Ui, rect: Rect, color: Option<Color32>, selected: bool, radius: f32) {
     let painter = ui.painter();
-    let radius = (rect.height().min(rect.width()) * 0.48).max(8.0);
+    let radius = radius.max(8.0);
     let center = rect.center();
+    // Also record the knob's LED colour in the well so live red/blue frames
+    // visibly tint the dial, like the ring LED on the physical knob.
     let rim = color
-        .filter(|c| c.r() + c.g() + c.b() > 24)
+        .filter(|c| u16::from(c.r()) + u16::from(c.g()) + u16::from(c.b()) > 24)
         .map(legend_color)
         .unwrap_or(Color32::from_rgb(0x7a, 0x84, 0x94));
     painter.circle_filled(center, radius, Color32::from_rgb(0x16, 0x1a, 0x21));
     painter.circle_stroke(
         center,
         radius,
-        Stroke::new(if selected { 2.2 } else { 1.6 }, rim),
+        Stroke::new(if selected { 2.2 } else { 1.8 }, rim),
     );
     painter.circle_stroke(center, (radius - 3.0).max(4.0), Stroke::new(0.8, BORDER));
     // Position indicator notch at 12 o'clock.
@@ -143,7 +151,7 @@ fn draw_knob(ui: &egui::Ui, rect: Rect, color: Option<Color32>, selected: bool) 
         center,
         Align2::CENTER_CENTER,
         "Knob",
-        FontId::proportional((radius * 0.72).clamp(7.5, 9.5)),
+        FontId::proportional((radius * 0.62).clamp(7.0, 9.5)),
         TEXT,
     );
     if selected {
@@ -151,12 +159,30 @@ fn draw_knob(ui: &egui::Ui, rect: Rect, color: Option<Color32>, selected: bool) 
     }
 }
 
+fn draw_indicator_leds(ui: &egui::Ui, left: f32, top: f32, unit: f32) {
+    let painter = ui.painter();
+    let x = left + LED_INDICATOR_X * unit;
+    let dot_radius = (unit * 0.065).clamp(2.0, 3.0);
+    let font = FontId::proportional((unit * 0.22).clamp(7.5, 9.0));
+    for (label, grid_y) in LED_INDICATORS {
+        let dot = Pos2::new(x, top + grid_y * unit);
+        painter.circle_filled(dot, dot_radius, Color32::from_rgb(0xf2, 0xf5, 0xfa));
+        painter.circle_stroke(dot, dot_radius + 0.9, Stroke::new(0.8, ACCENT));
+        painter.text(
+            Pos2::new(x, dot.y + unit * 0.135),
+            Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            Color32::from_rgb(0xc3, 0xcc, 0xda),
+        );
+    }
+}
+
 /// Renders the keyboard and returns click / drag-paint interactions.
 pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteraction {
     let mut interaction = KeyboardInteraction::default();
-    let gap = 4.0;
-    let row_gap = 3.0;
-    let frame_height_units = KEY_ROWS.len() as f32;
+    let cap_height_units = 0.945;
+    let cap_gap_units = 0.055;
 
     egui::Frame::new()
         .fill(Color32::from_rgb(0x15, 0x18, 0x1f))
@@ -165,29 +191,38 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
         .inner_margin(10)
         .show(ui, |ui| {
             let inner_width = ui.available_width().max(360.0);
-            let unit = ((inner_width - gap * (KEYBOARD_UNITS - 1.0)) / KEYBOARD_UNITS).max(14.0);
-            // Near-square keycaps keep the board readable and proportional.
-            let height = (unit * 0.98).clamp(18.0, render.max_key_height.max(18.0));
-            let frame_height = frame_height_units * height + (KEY_ROWS.len() - 1) as f32 * row_gap;
-            let total_width = unit * KEYBOARD_UNITS + gap * (KEYBOARD_UNITS - 1.0);
+            // Preserve the physical board aspect ratio: one key pitch = one
+            // unit, capped so compact cards stay readable.
+            let max_height = render.max_key_height.max(18.0);
+            let unit = (inner_width / KEYBOARD_UNITS)
+                .min(max_height / cap_height_units)
+                .max(12.0);
+            let total_width = unit * KEYBOARD_UNITS;
+            let board_height = unit * KEYBOARD_HEIGHT_UNITS;
+            let left_inset = ((inner_width - total_width) * 0.5).max(0.0);
             let sense = if render.interactive {
                 egui::Sense::click_and_drag()
             } else {
                 egui::Sense::hover()
             };
             let (board_rect, response) =
-                ui.allocate_exact_size(Vec2::new(total_width, frame_height), sense);
+                ui.allocate_exact_size(Vec2::new(inner_width, board_height), sense);
+            let board_left = board_rect.left() + left_inset;
+            let board_top = board_rect.top();
+            let cap_gap = unit * cap_gap_units;
+            let cap_height = unit * cap_height_units;
 
-            let mut key_rects: Vec<(String, Rect)> = Vec::new();
-            for (row_index, row) in KEY_ROWS.iter().enumerate() {
-                let y = board_rect.top() + row_index as f32 * (height + row_gap);
-                let mut cursor = 0.0f32;
-                for key in *row {
-                    let x = board_rect.left() + cursor * (unit + gap);
-                    let width = (unit * key.width + gap * (key.width - 1.0)).max(14.0);
-                    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
-                    key_rects.push((key.id.to_owned(), rect));
-                    cursor += key.width;
+            let mut key_rects: Vec<(&'static str, Keycap, Rect)> = Vec::new();
+            for row in KEY_ROWS {
+                for key in row {
+                    let rect = Rect::from_min_size(
+                        Pos2::new(
+                            board_left + key.x * unit + cap_gap * 0.5,
+                            board_top + key.y * unit + cap_gap * 0.5,
+                        ),
+                        Vec2::new((key.width * unit - cap_gap).max(10.0), cap_height),
+                    );
+                    key_rects.push((key.id, *key, rect));
                 }
             }
 
@@ -198,44 +233,36 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
             let hovered_id = pointer.and_then(|pos| {
                 key_rects
                     .iter()
-                    .find(|(_, rect)| rect.contains(pos))
-                    .map(|(id, _)| id.clone())
+                    .find(|(_, _, rect)| rect.contains(pos))
+                    .map(|(id, _, _)| *id)
             });
             let pointer_down = render.interactive
                 && (response.is_pointer_button_down_on()
                     || response.clicked()
                     || response.dragged());
             if pointer_down {
-                interaction.painted = hovered_id.clone();
+                interaction.painted = hovered_id.map(str::to_owned);
             }
             if render.interactive && response.clicked() {
-                interaction.clicked = hovered_id.clone();
+                interaction.clicked = hovered_id.map(str::to_owned);
             }
             interaction.hovered = if render.interactive && response.hovered() {
-                hovered_id.clone()
+                hovered_id.map(str::to_owned)
             } else {
                 None
             };
 
-            for (id, rect) in &key_rects {
-                let key = KEY_ROWS
-                    .iter()
-                    .flat_map(|row| row.iter())
-                    .find(|key| key.id == id)
-                    .copied()
-                    .unwrap_or(Keycap {
-                        id: "",
-                        label: "",
-                        width: 1.0,
-                    });
-                let selected = render.selected.contains(id);
-                let hovered = interaction.hovered.as_deref() == Some(id.as_str());
-                let key_color = render.colors.get(id).copied();
+            draw_indicator_leds(ui, board_left, board_top, unit);
+
+            for (id, key, rect) in &key_rects {
+                let selected = render.selected.contains(*id);
+                let hovered = interaction.hovered.as_deref() == Some(*id);
+                let key_color = render.colors.get(*id).copied();
                 let base_fill = key_color
-                    .map(|color| blend(KEY_BG, color, 0.26))
+                    .map(|color| blend(KEY_BG, color, 0.55))
                     .unwrap_or(KEY_BG);
                 let fill = if hovered {
-                    blend(base_fill, Color32::from_rgb(0x44, 0x4d, 0x5e), 0.35)
+                    blend(base_fill, Color32::from_rgb(0x44, 0x4d, 0x5e), 0.25)
                 } else {
                     base_fill
                 };
@@ -244,6 +271,10 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
                     Stroke::new(2.0, ACCENT)
                 } else if hovered {
                     Stroke::new(1.0, BORDER_STRONG)
+                } else if let Some(color) = key_color
+                    .filter(|c| u16::from(c.r()) + u16::from(c.g()) + u16::from(c.b()) > 24)
+                {
+                    Stroke::new(1.2, blend(BORDER_STRONG, color, 0.7))
                 } else {
                     Stroke::new(1.0, BORDER)
                 };
@@ -253,7 +284,7 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
                     continue;
                 }
                 if key.id == "knob" {
-                    draw_knob(ui, *rect, key_color, selected);
+                    draw_knob(ui, *rect, key_color, selected, unit * 0.53);
                     continue;
                 }
 
@@ -272,19 +303,19 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
                 let base_size = (10.5f32)
                     .min((rect.width() - 2.0) / (label_chars * 0.62))
                     .clamp(7.0, 10.5);
-                if let Some(badge) = render.badges.get(id) {
+                if let Some(badge) = render.badges.get(*id) {
                     painter.text(
-                        Pos2::new(rect.center().x, rect.top() + height * 0.37),
+                        Pos2::new(rect.center().x, rect.top() + cap_height * 0.37),
                         Align2::CENTER_CENTER,
                         truncate(key.label, 8),
                         FontId::proportional(base_size),
                         text_color,
                     );
                     painter.text(
-                        Pos2::new(rect.center().x, rect.top() + height * 0.74),
+                        Pos2::new(rect.center().x, rect.top() + cap_height * 0.74),
                         Align2::CENTER_CENTER,
                         truncate(badge, 9),
-                        FontId::proportional((height * 0.23).clamp(6.0, 8.0)),
+                        FontId::proportional((cap_height * 0.23).clamp(6.0, 8.0)),
                         if selected { ON_ACCENT } else { MUTED },
                     );
                 } else {
@@ -296,7 +327,7 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
                         text_color,
                     );
                 }
-                if render.changed.contains(id) {
+                if render.changed.contains(*id) {
                     let dot = Pos2::new(rect.right() - 5.0, rect.top() + 5.0);
                     painter.circle_filled(dot, 2.8, ACCENT);
                 }

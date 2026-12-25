@@ -20,6 +20,64 @@ use super::{GuiApp, Tab, APP_VERSION};
 
 const CHANGELOG: &str = include_str!("../../CHANGELOG.md");
 
+/// Where the Lighting preview colours come from. Simulated effect palettes
+/// are only ever used when no keyboard is connected (`OfflineFallback`) and
+/// are labelled `OFFLINE FALLBACK`; a connected keyboard never shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewSource {
+    LiveKeyboard,
+    WaitingForLive,
+    OfflineFallback,
+}
+
+impl PreviewSource {
+    pub fn live_connected(self) -> bool {
+        matches!(self, Self::LiveKeyboard)
+    }
+
+    pub fn using_fallback(self) -> bool {
+        matches!(self, Self::OfflineFallback)
+    }
+
+    pub fn badge(self) -> &'static str {
+        match self {
+            Self::LiveKeyboard => "Live from keyboard",
+            Self::WaitingForLive => "Waiting for live GET_FEATURE",
+            Self::OfflineFallback => "OFFLINE FALLBACK",
+        }
+    }
+
+    pub fn color_source(self) -> &'static str {
+        match self {
+            Self::LiveKeyboard => "device-live-GET_FEATURE",
+            Self::WaitingForLive => "connected-waiting-for-live-GET_FEATURE",
+            Self::OfflineFallback => "offline-fallback-palette",
+        }
+    }
+}
+
+/// Resolves one preview key colour. Live `GET_FEATURE` data always wins
+/// verbatim for every effect mode (00..19); a connected keyboard without a
+/// fresh table stays dark (`None`) instead of showing simulated colours; only
+/// offline (no device) may invoke the simulated palette.
+pub fn preview_key_color(
+    live: Option<&BTreeMap<String, [u8; 3]>>,
+    device_connected: bool,
+    key_id: &str,
+    simulate: impl FnOnce() -> [u8; 3],
+) -> (PreviewSource, Option<[u8; 3]>) {
+    if let Some(map) = live {
+        (
+            PreviewSource::LiveKeyboard,
+            Some(map.get(key_id).copied().unwrap_or([0, 0, 0])),
+        )
+    } else if device_connected {
+        (PreviewSource::WaitingForLive, None)
+    } else {
+        (PreviewSource::OfflineFallback, Some(simulate()))
+    }
+}
+
 impl GuiApp {
     pub(super) fn tab_heading(&self, ui: &mut egui::Ui, title: &str, subtitle: &str) {
         ui.label(RichText::new(title).size(21.0).strong().color(TEXT));
@@ -330,43 +388,86 @@ impl GuiApp {
             self.preview_pulse_started = None;
             None
         };
-        // Prefer real colours read from the keyboard (Device -> Host, ~6 Hz);
-        // otherwise simulate from calibrated palettes (bundle GIF previews).
-        // While live data is present, only raw device colours are drawn: local
-        // per-key overrides and WB/gamma correction never replace them.
+        // Live Device -> Host colours (fresh GET_FEATURE table, ~6 Hz) always
+        // take precedence verbatim for every effect mode. If a keyboard is
+        // connected but no complete fresh table is available yet, the preview
+        // stays unlit and waits instead of showing a simulated palette.
+        // Simulated palettes are only allowed offline (no device) and are
+        // clearly badged OFFLINE FALLBACK.
+        let live_state = self.live_status();
         let live = self.live_colors();
+        let device_connected =
+            self.is_connected() || live_state.connected || live_state.device_path.is_some();
         let mut colors = BTreeMap::new();
+        let preview_source = if live.is_some() {
+            PreviewSource::LiveKeyboard
+        } else if device_connected {
+            PreviewSource::WaitingForLive
+        } else {
+            PreviewSource::OfflineFallback
+        };
         for (index, id) in ids.iter().enumerate() {
-            let live_rgb = live.as_ref().and_then(|map| map.get(*id).copied());
-            let raw = if live.is_some() {
-                live_rgb.unwrap_or([0, 0, 0])
-            } else if let Some(over) = self
-                .profile
-                .per_key_rgb
-                .get(*id)
-                .and_then(|color| lighting::parse_hex(color))
-            {
-                over
-            } else {
-                let (x, y) = positions.get(*id).copied().unwrap_or((0.5, 0.5));
-                lighting::preview_color_xy_pulse(
-                    mode, base, color_mode, brightness, speed, direction, t, x, y, index, total,
-                    pulse,
-                )
-            };
-            let shown = if self.settings.preview_corrected && live.is_none() {
-                self.settings.rgb_correction.apply(raw)
-            } else {
-                raw
-            };
-            colors.insert(
-                (*id).to_owned(),
-                Color32::from_rgb(shown[0], shown[1], shown[2]),
+            let (_, shown) = preview_key_color(live.as_ref(), device_connected, id, || {
+                let raw = if let Some(over) = self
+                    .profile
+                    .per_key_rgb
+                    .get(*id)
+                    .and_then(|color| lighting::parse_hex(color))
+                {
+                    over
+                } else {
+                    let (x, y) = positions.get(*id).copied().unwrap_or((0.5, 0.5));
+                    lighting::preview_color_xy_pulse(
+                        mode, base, color_mode, brightness, speed, direction, t, x, y, index,
+                        total, pulse,
+                    )
+                };
+                if self.settings.preview_corrected {
+                    self.settings.rgb_correction.apply(raw)
+                } else {
+                    raw
+                }
+            });
+            if let Some(shown) = shown {
+                colors.insert(
+                    (*id).to_owned(),
+                    Color32::from_rgb(shown[0], shown[1], shown[2]),
+                );
+            }
+        }
+        if std::env::var_os("AK820_LIVE_DEBUG").is_some() {
+            let live_keys = live
+                .as_ref()
+                .map(|map| map.values().filter(|rgb| **rgb != [0, 0, 0]).count())
+                .unwrap_or(0);
+            let status = format!(
+                "live_connected={} using_fallback={} source={} device_connected={} transport={:?} keys_live={} error={}",
+                preview_source.live_connected(),
+                preview_source.using_fallback(),
+                preview_source.color_source(),
+                device_connected,
+                live_state.transport,
+                live_keys,
+                live_state.error.as_deref().unwrap_or("-"),
             );
+            if self.last_preview_debug.as_deref() != Some(status.as_str()) {
+                eprintln!(
+                    "ak820-preview: {status} raw16={} raw_len={}",
+                    live_state.raw_hex16(),
+                    live_state.raw_len
+                );
+                self.last_preview_debug = Some(status);
+            }
         }
         let animated = mode != 0 && mode != 1;
         if animated || live.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
+        }
+        if preview_source != PreviewSource::LiveKeyboard {
+            // Keep repainting while waiting for live data or showing the
+            // offline preview so a newly connected keyboard switches over
+            // without needing mouse movement.
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
         let now = DateTime::now_local();
         let clock_text = format!("{:02}:{:02}", now.hour, now.minute);
@@ -422,11 +523,15 @@ impl GuiApp {
                         } else {
                             badge(ui, tr!(lang, "Static"), MUTED);
                         }
-                        if live.is_some() {
-                            badge(ui, tr!(lang, "Live from keyboard"), OK);
-                        } else {
-                            badge(ui, tr!(lang, "Calibrated palette"), MUTED);
-                        }
+                        badge(
+                            ui,
+                            tr!(lang, preview_source.badge()),
+                            if preview_source == PreviewSource::LiveKeyboard {
+                                OK
+                            } else {
+                                WARN
+                            },
+                        );
                     });
                     ui.add_space(4.0);
                     let render = KeyboardRender {
@@ -434,10 +539,11 @@ impl GuiApp {
                         badges: &empty_badges,
                         changed: &empty_changed,
                         selected: &empty_selected,
-                        interactive: reactive && live.is_none(),
+                        interactive: reactive
+                            && preview_source == PreviewSource::OfflineFallback,
                         screen_texture: None,
                         screen_text: &clock_text,
-                        max_key_height: 28.0,
+                        max_key_height: 36.0,
                     };
                     let interaction = keyboard::show(ui, &render);
                     if let Some(key) = interaction.clicked {
@@ -469,15 +575,32 @@ impl GuiApp {
                     );
                     muted_label(
                         ui,
-                        if live.is_some() {
-                            tr!(lang, "Live from keyboard")
-                        } else if self.settings.preview_corrected {
-                            tr!(lang, "Corrected preview (white balance + gamma).")
-                        } else {
-                            tr!(
-                                lang,
-                                "Raw preview. Per-key colours override the preview for saved keys."
-                            )
+                        &match preview_source {
+                            PreviewSource::LiveKeyboard => {
+                                tr!(lang, "Live from keyboard").to_owned()
+                            }
+                            PreviewSource::WaitingForLive => {
+                                if let Some(error) = &live_state.error {
+                                    trf!(lang, "Connected, live GET_FEATURE error: {}", error)
+                                } else {
+                                    tr!(
+                                        lang,
+                                        "Connected — waiting for live GET_FEATURE colour frames."
+                                    )
+                                    .to_owned()
+                                }
+                            }
+                            PreviewSource::OfflineFallback => {
+                                if self.settings.preview_corrected {
+                                    tr!(lang, "Corrected preview (white balance + gamma).").to_owned()
+                                } else {
+                                    tr!(
+                                        lang,
+                                        "OFFLINE FALLBACK: simulated effect palette, not device colours."
+                                    )
+                                    .to_owned()
+                                }
+                            }
                         },
                     );
                 });
@@ -2055,5 +2178,114 @@ fn draw_mode_icon(painter: &egui::Painter, center: Pos2, mode: u8, color: Color3
             painter.line_segment([p(-2.0, -3.0), p(-5.0, 0.0)], stroke);
             painter.line_segment([p(2.0, 3.0), p(5.0, 0.0)], stroke);
         }
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use crate::live_rgb::{LiveRgbState, STATIC_RED_REPLAY_FRAMES};
+    use crate::protocol::decode_color_report;
+    use std::cell::Cell;
+
+    fn decode_hex(s: &str) -> Vec<u8> {
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn live_red_state() -> LiveRgbState {
+        let mut state = LiveRgbState::default();
+        let now = Instant::now();
+        for hex in STATIC_RED_REPLAY_FRAMES {
+            let raw = decode_hex(hex);
+            let entries = decode_color_report(&raw).expect("captured block");
+            assert!(state.apply_entries(&entries, now));
+        }
+        assert!(state.live_connected());
+        state
+    }
+
+    #[test]
+    fn live_colours_win_verbatim_for_every_effect_and_colour_mode() {
+        let state = live_red_state();
+        let live = state.key_colors();
+        let ids = model::all_key_ids();
+        assert_eq!(live.len(), 81);
+        assert!(live.values().all(|rgb| *rgb == [0xa8, 0, 0]));
+        let simulated_calls = Cell::new(0usize);
+        for mode in 0..20u8 {
+            for color_mode in [0u8, 1] {
+                for (index, id) in ids.iter().enumerate() {
+                    let (source, rgb) = preview_key_color(Some(&live), true, id, || {
+                        simulated_calls.set(simulated_calls.get() + 1);
+                        lighting::preview_color_xy(
+                            mode,
+                            [255, 122, 0],
+                            color_mode,
+                            5,
+                            3,
+                            0,
+                            0.5,
+                            0.4,
+                            0.4,
+                            index,
+                            ids.len(),
+                        )
+                    });
+                    assert_eq!(source, PreviewSource::LiveKeyboard);
+                    assert!(source.live_connected());
+                    assert!(!source.using_fallback());
+                    assert_eq!(source.badge(), "Live from keyboard");
+                    let expected = live.get(*id).copied().unwrap_or([0, 0, 0]);
+                    assert_eq!(rgb, Some(expected), "mode {mode} cm {color_mode} key {id}");
+                }
+            }
+        }
+        assert_eq!(
+            simulated_calls.get(),
+            0,
+            "live preview must never invoke simulated palettes"
+        );
+    }
+
+    #[test]
+    fn connected_without_live_data_waits_instead_of_showing_fallback_palette() {
+        let calls = Cell::new(0usize);
+        let (source, rgb) = preview_key_color(None, true, "a", || {
+            calls.set(calls.get() + 1);
+            [255, 122, 0]
+        });
+        assert_eq!(source, PreviewSource::WaitingForLive);
+        assert_eq!(rgb, None);
+        assert!(!source.live_connected());
+        assert!(!source.using_fallback());
+        assert_eq!(
+            source.color_source(),
+            "connected-waiting-for-live-GET_FEATURE"
+        );
+        assert_eq!(source.badge(), "Waiting for live GET_FEATURE");
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[test]
+    fn offline_preview_is_explicitly_labelled_offline_fallback() {
+        let (source, rgb) = preview_key_color(None, false, "a", || [255, 122, 0]);
+        assert_eq!(source, PreviewSource::OfflineFallback);
+        assert_eq!(rgb, Some([255, 122, 0]));
+        assert!(!source.live_connected());
+        assert!(source.using_fallback());
+        assert_eq!(source.badge(), "OFFLINE FALLBACK");
+        assert_eq!(source.color_source(), "offline-fallback-palette");
+    }
+
+    #[test]
+    fn calibrated_palette_label_is_gone_from_translations() {
+        assert!(!crate::gui::i18n::ALL_TRANSLATIONS
+            .iter()
+            .any(|(en, _)| *en == "Calibrated palette"));
+        assert!(crate::gui::i18n::ALL_TRANSLATIONS
+            .iter()
+            .any(|(en, _)| *en == "OFFLINE FALLBACK"));
     }
 }

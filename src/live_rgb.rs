@@ -11,8 +11,8 @@
 //!
 //! The poller keeps the UI non-blocking: a daemon thread reads blocks, merges
 //! them into a shared table and stores a timestamp. When the device is absent
-//! (or the app runs with `--dry-run`) the GUI falls back to the calibrated
-//! effect palettes.
+//! the GUI marks simulated effect palettes as `OFFLINE FALLBACK`; while a
+//! keyboard is connected only real `GET_FEATURE` colours are shown.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,8 +33,34 @@ use crate::protocol::{
 pub const POLL_INTERVAL_MS: u64 = 18;
 /// Back-off after a read/open error before retrying the HID interface.
 pub const RETRY_INTERVAL_MS: u64 = 500;
+/// A live colour table is considered fresh for this long.
+pub const LIVE_FRESH_MS: u64 = 1200;
+
 /// Full-table block mask: nine 16-entry blocks (`0x00` .. `0x80`).
 const ALL_BLOCKS: u16 = 0x01ff;
+
+/// Real captured `GET_FEATURE` response blocks for `01 static` single colour
+/// `#FF0000` (9 blocks, 64-byte hidraw payload without report ID). Used only
+/// by the deterministic replay test hook (`AK820_LIVE_REPLAY=1`).
+pub const STATIC_RED_REPLAY_FRAMES: [&str; 9] = [
+    "0000000001a8000002a8000003a8000004a8000005a8000006a8000007a8000008a8000009a800000aa800000ba800000ca800000da800000e0000000f000000",
+    "10000000110000001200000013a8000014a8000015a8000016a8000017a8000018a8000019a800001aa800001ba800001ca800001da800001ea800001fa80000",
+    "20000000210000002200000023a8000024a8000025a8000026a8000027a8000028a8000029a800002aa800002ba800002ca800002da800002ea800002fa80000",
+    "30a8000031a80000320000003300000034000000350000003600000037a8000038a8000039a800003aa800003ba800003ca800003da800003ea800003fa80000",
+    "40a8000041a8000042a8000043a80000440000004500000046000000470000004800000049a800004aa800004ba800004ca800004da800004ea800004fa80000",
+    "50a8000051a8000052a8000053a8000054a8000055a80000560000005700000058000000590000005a0000005ba800005ca800005da800005ea800005fa80000",
+    "60a800006100000062a8000063a8000064a8000065a8000066a8000067a8000068000000690000006a0000006b0000006c0000006d0000006e0000006f000000",
+    "700000007100000072000000730000007400000075a8000076a8000077a800007800000079a800007a0000007b0000007c0000007d0000007e0000007f000000",
+    "800000008100000082000000830000008400000085000000860000008700000088000000890000008a0000008b0000008c0000008d0000008e0000008f000000",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LiveTransport {
+    #[default]
+    Hid,
+    /// Test-only replay of recorded device responses (`AK820_LIVE_REPLAY`).
+    Replay,
+}
 
 #[derive(Debug, Clone)]
 pub struct LiveRgbState {
@@ -50,6 +76,10 @@ pub struct LiveRgbState {
     pub last_update: Option<Instant>,
     pub error: Option<String>,
     pub device_path: Option<String>,
+    /// First bytes of the most recent `GET_FEATURE` response (raw wire bytes).
+    pub raw_preview: Option<[u8; 16]>,
+    pub raw_len: usize,
+    pub transport: LiveTransport,
 }
 
 impl Default for LiveRgbState {
@@ -65,6 +95,9 @@ impl Default for LiveRgbState {
             last_update: None,
             error: None,
             device_path: None,
+            raw_preview: None,
+            raw_len: 0,
+            transport: LiveTransport::Hid,
         }
     }
 }
@@ -77,6 +110,34 @@ impl LiveRgbState {
                 .last_update
                 .map(|at| at.elapsed() <= max_age)
                 .unwrap_or(false)
+    }
+
+    /// True when a complete colour table was received recently (live data).
+    pub fn live_connected(&self) -> bool {
+        self.fresh(Duration::from_millis(LIVE_FRESH_MS))
+    }
+
+    pub fn record_raw(&mut self, report: &[u8]) {
+        let mut preview = [0u8; 16];
+        let copy = report.len().min(preview.len());
+        preview[..copy].copy_from_slice(&report[..copy]);
+        self.raw_preview = Some(preview);
+        self.raw_len = report.len();
+    }
+
+    /// Hex of the first 16 bytes (or fewer) of the last raw `GET_FEATURE`
+    /// response, for debug logs and diagnostics.
+    pub fn raw_hex16(&self) -> String {
+        match self.raw_preview {
+            Some(bytes) => {
+                let len = self.raw_len.min(bytes.len());
+                bytes[..len]
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect()
+            }
+            None => "none".to_owned(),
+        }
     }
 
     /// Current live colours mapped to GUI key ids (81 key LEDs).
@@ -146,11 +207,14 @@ pub fn shared() -> SharedLive {
 /// non-RGB tab is open). The thread keeps sleeping without touching HID.
 const IDLE_INTERVAL_MS: u64 = 50;
 
-/// One `GET_FEATURE` poll step. `Entries`/`Invalid`/`Error` mean a request was
-/// actually issued; `NoDevice` means the poller stayed completely off the wire.
+/// One `GET_FEATURE` poll step. `Report` means a real request was issued and
+/// the device answered with `raw` bytes (decoded into entries when it is a
+/// colour block). `NoDevice` means the poller stayed completely off the wire.
 pub enum PollReply {
-    Entries(Vec<(u8, [u8; 3])>),
-    Invalid,
+    Report {
+        raw: Vec<u8>,
+        entries: Option<Vec<(u8, [u8; 3])>>,
+    },
     NoDevice,
     Error(String),
 }
@@ -165,12 +229,28 @@ trait ColorSource {
 /// poller. `active` is raised only while the window is visible and an RGB
 /// preview tab is open; while it is false the poller issues zero HID requests
 /// and releases the device handle. `stop` ends the thread on exit.
+///
+/// Test hook: `AK820_LIVE_REPLAY=1` feeds captured device responses through
+/// the same decode/state pipeline without touching HID. An optional
+/// `AK820_LIVE_REPLAY_FILE` overrides the frames (hex lines or capture rows).
 pub fn spawn(
     shared: SharedLive,
     pause: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
 ) {
+    let replay = std::env::var_os("AK820_LIVE_REPLAY").is_some();
+    if replay {
+        if let Ok(mut state) = shared.lock() {
+            state.transport = LiveTransport::Replay;
+        }
+        let mut source = ReplaySource::from_env();
+        thread::Builder::new()
+            .name("ak820-live-rgb-replay".to_owned())
+            .spawn(move || poll_loop_with(&shared, &pause, &active, &stop, &mut source))
+            .ok();
+        return;
+    }
     let mut source = HidSource::new(shared.clone());
     thread::Builder::new()
         .name("ak820-live-rgb".to_owned())
@@ -186,6 +266,9 @@ fn poll_loop_with<S: ColorSource>(
     source: &mut S,
 ) {
     let mut was_active = false;
+    let debug = std::env::var_os("AK820_LIVE_DEBUG").is_some();
+    let mut logged_valid = 0u32;
+    let mut logged_invalid = 0u32;
     while !stop.load(Ordering::Relaxed) {
         if !active.load(Ordering::Relaxed) {
             if was_active {
@@ -205,16 +288,36 @@ fn poll_loop_with<S: ColorSource>(
             continue;
         }
         match source.poll() {
-            PollReply::Entries(entries) => {
+            PollReply::Report { raw, entries } => {
+                let valid = entries.is_some();
                 if let Ok(mut state) = shared.lock() {
                     state.requests += 1;
-                    state.apply_entries(&entries, Instant::now());
-                }
-                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
-            }
-            PollReply::Invalid => {
-                if let Ok(mut state) = shared.lock() {
-                    state.requests += 1;
+                    state.record_raw(&raw);
+                    if let Some(entries) = entries {
+                        state.apply_entries(&entries, Instant::now());
+                    }
+                    if debug
+                        && ((valid && logged_valid < 3)
+                            || (!valid && logged_invalid < 2)
+                            || (valid && state.frames > 0 && state.frames % 540 == 0))
+                    {
+                        eprintln!(
+                            "ak820-live: GET_FEATURE len={} raw16={} valid={} transport={:?} connected={} ready={} frames={} requests={}",
+                            state.raw_len,
+                            state.raw_hex16(),
+                            valid,
+                            state.transport,
+                            state.connected,
+                            state.ready,
+                            state.frames,
+                            state.requests,
+                        );
+                        if valid {
+                            logged_valid += 1;
+                        } else {
+                            logged_invalid += 1;
+                        }
+                    }
                 }
                 thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
             }
@@ -222,12 +325,12 @@ fn poll_loop_with<S: ColorSource>(
                 if let Ok(mut state) = shared.lock() {
                     state.connected = false;
                     state.cycle_mask = 0;
+                    state.device_path = None;
                 }
                 thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
             PollReply::Error(error) => {
                 if let Ok(mut state) = shared.lock() {
-                    state.requests += 1;
                     state.connected = false;
                     state.cycle_mask = 0;
                     state.error = Some(error);
@@ -235,6 +338,54 @@ fn poll_loop_with<S: ColorSource>(
                 thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
         }
+    }
+}
+
+struct ReplaySource {
+    frames: Vec<Vec<u8>>,
+    index: usize,
+}
+
+impl ReplaySource {
+    fn from_env() -> Self {
+        let frames = std::env::var_os("AK820_LIVE_REPLAY_FILE")
+            .and_then(|path| load_replay_frames(&path.to_string_lossy()))
+            .filter(|frames| !frames.is_empty())
+            .unwrap_or_else(|| {
+                STATIC_RED_REPLAY_FRAMES
+                    .iter()
+                    .filter_map(|hex| decode_hex(hex))
+                    .collect()
+            });
+        Self { frames, index: 0 }
+    }
+}
+
+fn load_replay_frames(path: &str) -> Option<Vec<Vec<u8>>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let frames: Vec<Vec<u8>> = text
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let hex = line.rsplit('|').next().unwrap_or(line).trim();
+            decode_hex(hex)
+        })
+        .collect();
+    (!frames.is_empty()).then_some(frames)
+}
+
+impl ColorSource for ReplaySource {
+    fn poll(&mut self) -> PollReply {
+        if self.frames.is_empty() {
+            return PollReply::NoDevice;
+        }
+        let raw = self.frames[self.index % self.frames.len()].clone();
+        self.index = self.index.wrapping_add(1);
+        let entries = decode_color_report(&raw);
+        PollReply::Report { raw, entries }
     }
 }
 
@@ -255,13 +406,17 @@ impl HidSource {
 impl ColorSource for HidSource {
     fn poll(&mut self) -> PollReply {
         if self.device.is_none() {
-            let Some((device, path)) = try_open() else {
-                return PollReply::NoDevice;
-            };
-            if let Ok(mut state) = self.shared.lock() {
-                state.device_path = Some(path.clone());
+            match try_open() {
+                Ok(Some((device, path))) => {
+                    if let Ok(mut state) = self.shared.lock() {
+                        state.device_path = Some(path.clone());
+                        state.error = None;
+                    }
+                    self.device = Some((device, path));
+                }
+                Ok(None) => return PollReply::NoDevice,
+                Err(error) => return PollReply::Error(error),
             }
-            self.device = Some((device, path));
         }
         let Some((hid, path)) = &self.device else {
             return PollReply::NoDevice;
@@ -269,11 +424,9 @@ impl ColorSource for HidSource {
         let mut buffer = [0u8; 65];
         match hid.get_feature_report(&mut buffer) {
             Ok(read) => {
-                let report = &buffer[..read.min(buffer.len())];
-                match decode_color_report(report) {
-                    Some(entries) => PollReply::Entries(entries),
-                    None => PollReply::Invalid,
-                }
+                let raw = buffer[..read.min(buffer.len())].to_vec();
+                let entries = decode_color_report(&raw);
+                PollReply::Report { raw, entries }
             }
             Err(error) => {
                 let message = format!("{path}: {error}");
@@ -288,14 +441,26 @@ impl ColorSource for HidSource {
     }
 }
 
-fn try_open() -> Option<(HidDevice, String)> {
-    let mut api = device::api().ok()?;
+fn try_open() -> Result<Option<(HidDevice, String)>, String> {
+    let mut api = device::api()?;
     let _ = api.refresh_devices();
     let interfaces = device::find_interfaces(&api);
-    let interface = device::select_control(&interfaces)?;
+    let Some(interface) = device::select_control(&interfaces) else {
+        return Ok(None);
+    };
     let path = interface.path_display();
-    let control = device::open_interface(&api, interface).ok()?;
-    Some((control, path))
+    let control = device::open_interface(&api, interface)?;
+    Ok(Some((control, path)))
+}
+
+fn decode_hex(s: &str) -> Option<Vec<u8>> {
+    let hex = s.trim();
+    if hex.is_empty() || !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..hex.len() / 2)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
+        .collect()
 }
 
 /// Number of keys with a mapped live colour entry (81 for the AK820 Pro).
@@ -308,9 +473,7 @@ mod tests {
     use super::*;
 
     fn decode_hex(s: &str) -> Vec<u8> {
-        (0..s.len() / 2)
-            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
-            .collect()
+        super::decode_hex(s).expect("valid hex")
     }
 
     struct CountingSource {
@@ -320,8 +483,82 @@ mod tests {
     impl CountingSource {
         fn poll_impl(&mut self) -> PollReply {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            PollReply::Invalid
+            PollReply::Report {
+                raw: vec![0u8; 65],
+                entries: None,
+            }
         }
+    }
+
+    #[test]
+    fn linux_hidraw_64_byte_payload_marks_live_connected_with_raw_frame() {
+        let frames: Vec<Vec<u8>> = STATIC_RED_REPLAY_FRAMES
+            .iter()
+            .map(|hex| decode_hex(hex))
+            .collect();
+        assert!(frames.iter().all(|f| f.len() == 64));
+        let prefixes: Vec<String> = frames
+            .iter()
+            .map(|frame| {
+                frame[..16]
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect()
+            })
+            .collect();
+        let shared = shared();
+        let pause = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(AtomicBool::new(true));
+        let stop = Arc::new(AtomicBool::new(false));
+        struct ScriptedSource {
+            frames: Vec<Vec<u8>>,
+            index: usize,
+        }
+        impl ColorSource for ScriptedSource {
+            fn poll(&mut self) -> PollReply {
+                let raw = self.frames[self.index % self.frames.len()].clone();
+                self.index += 1;
+                let entries = decode_color_report(&raw);
+                PollReply::Report { raw, entries }
+            }
+        }
+        let mut source = ScriptedSource { frames, index: 0 };
+        let thread_shared = shared.clone();
+        let thread_pause = pause.clone();
+        let thread_active = active.clone();
+        let thread_stop = stop.clone();
+        let handle = thread::spawn(move || {
+            poll_loop_with(
+                &thread_shared,
+                &thread_pause,
+                &thread_active,
+                &thread_stop,
+                &mut source,
+            );
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if shared.lock().unwrap().live_connected() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "64-byte reports never became live"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        stop.store(true, Ordering::SeqCst);
+        handle.join().unwrap();
+        let state = shared.lock().unwrap();
+        assert!(state.connected);
+        assert!(state.ready);
+        assert!(state.frames >= 9);
+        assert_eq!(state.raw_len, 64);
+        // Raw Linux hidraw payload bytes, first 16 bytes hex of the last block.
+        assert!(prefixes.contains(&state.raw_hex16()));
+        let keys = state.key_colors();
+        assert_eq!(keys.len(), 81);
+        assert!(keys.values().all(|rgb| *rgb == [0xa8, 0, 0]));
     }
 
     impl ColorSource for CountingSource {
@@ -420,6 +657,19 @@ mod tests {
         assert!(!state.ready);
         assert!(!state.fresh(Duration::from_secs(1)));
         assert!(!LiveRgbState::default().fresh(Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn raw_hex_preview_records_actual_wire_bytes() {
+        let mut state = LiveRgbState::default();
+        let first = decode_hex(STATIC_RED_REPLAY_FRAMES[0]);
+        state.record_raw(&first);
+        assert_eq!(state.raw_len, 64);
+        assert_eq!(state.raw_hex16(), "0000000001a8000002a8000003a80000");
+        let second = decode_hex(STATIC_RED_REPLAY_FRAMES[1]);
+        state.record_raw(&second);
+        assert_eq!(state.raw_len, 64);
+        assert_eq!(state.raw_hex16(), "10000000110000001200000013a80000");
     }
 
     #[test]

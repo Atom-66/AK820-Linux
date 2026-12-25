@@ -13,116 +13,153 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
-/// One physical keycap on the AK820 Pro (75% layout + knob + TFT tile).
+/// One physical keycap on the AK820 Pro (75% exploded layout + knob + TFT).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Keycap {
     pub id: &'static str,
     pub label: &'static str,
     pub width: f32,
+    /// Left edge in key units (`1u` = one standard key pitch).
+    pub x: f32,
+    /// Top edge in key units (see `KEYBOARD_HEIGHT_UNITS`).
+    pub y: f32,
 }
 
-const fn k(id: &'static str, label: &'static str, width: f32) -> Keycap {
-    Keycap { id, label, width }
+const fn k(id: &'static str, label: &'static str, width: f32, x: f32, y: f32) -> Keycap {
+    Keycap {
+        id,
+        label,
+        width,
+        x,
+        y,
+    }
 }
 
-/// Width of the widest row in key units (used by the visual keyboard).
-pub const KEYBOARD_UNITS: f32 = 16.0;
+/// Width of the full board in key units: 15u main block + 0.5u bezel gap
+/// (three C/W/B status LEDs) + 1u navigation column, plus a small right margin
+/// for the oversized round knob aligned to that column.
+pub const KEYBOARD_UNITS: f32 = 16.6;
+/// Height of the full board in key units, including the 0.25u extra gap
+/// between the F-row and the number row.
+pub const KEYBOARD_HEIGHT_UNITS: f32 = 6.37;
+
+/// Vertical grid positions of the six rows (in key units). The F-row starts
+/// slightly below the bezel (room for the knob circle) and is separated from
+/// row 1 by a 0.25u gap so the function row reads as its own exploded band.
+pub const KEY_ROW_Y: [f32; 6] = [0.12, 1.37, 2.37, 3.37, 4.37, 5.37];
+/// Raised 1u column column separating the navigation/TFT column from the main
+/// 15u typing block; the C/W/B indicator LEDs sit in the 0.5u gap at x=15.25.
+pub const NAV_COLUMN_X: f32 = 15.5;
+/// C/W/B status LED dots drawn in the vertical gap beside rows 2–3.
+pub const LED_INDICATOR_X: f32 = 15.25;
+pub const LED_INDICATORS: [(&str, f32); 3] = [("C", 2.10), ("W", 2.70), ("B", 3.30)];
+
+const F: f32 = KEY_ROW_Y[0];
+const R1: f32 = KEY_ROW_Y[1];
+const R2: f32 = KEY_ROW_Y[2];
+const R3: f32 = KEY_ROW_Y[3];
+const R4: f32 = KEY_ROW_Y[4];
+const R5: f32 = KEY_ROW_Y[5];
 
 pub const KEY_ROWS: [&[Keycap]; 6] = [
     &[
-        k("esc", "Esc", 1.0),
-        k("f1", "F1", 1.0),
-        k("f2", "F2", 1.0),
-        k("f3", "F3", 1.0),
-        k("f4", "F4", 1.0),
-        k("f5", "F5", 1.0),
-        k("f6", "F6", 1.0),
-        k("f7", "F7", 1.0),
-        k("f8", "F8", 1.0),
-        k("f9", "F9", 1.0),
-        k("f10", "F10", 1.0),
-        k("f11", "F11", 1.0),
-        k("f12", "F12", 1.0),
-        k("del", "Del", 1.0),
-        k("knob", "Knob", 2.0),
+        k("esc", "Esc", 1.0, 0.0, F),
+        k("f1", "F1", 1.0, 1.25, F),
+        k("f2", "F2", 1.0, 2.25, F),
+        k("f3", "F3", 1.0, 3.25, F),
+        k("f4", "F4", 1.0, 4.25, F),
+        k("f5", "F5", 1.0, 5.50, F),
+        k("f6", "F6", 1.0, 6.50, F),
+        k("f7", "F7", 1.0, 7.50, F),
+        k("f8", "F8", 1.0, 8.50, F),
+        k("f9", "F9", 1.0, 9.75, F),
+        k("f10", "F10", 1.0, 10.75, F),
+        k("f11", "F11", 1.0, 11.75, F),
+        k("f12", "F12", 1.0, 12.75, F),
+        k("del", "Del", 1.0, 14.0, F),
+        k("knob", "Knob", 1.0, NAV_COLUMN_X, F),
     ],
     &[
-        k("grave", "~", 1.0),
-        k("1", "1", 1.0),
-        k("2", "2", 1.0),
-        k("3", "3", 1.0),
-        k("4", "4", 1.0),
-        k("5", "5", 1.0),
-        k("6", "6", 1.0),
-        k("7", "7", 1.0),
-        k("8", "8", 1.0),
-        k("9", "9", 1.0),
-        k("0", "0", 1.0),
-        k("minus", "-", 1.0),
-        k("equal", "=", 1.0),
-        k("backspace", "Bksp", 2.0),
-        k("home", "Home", 1.0),
+        k("grave", "~", 1.0, 0.0, R1),
+        k("1", "1", 1.0, 1.0, R1),
+        k("2", "2", 1.0, 2.0, R1),
+        k("3", "3", 1.0, 3.0, R1),
+        k("4", "4", 1.0, 4.0, R1),
+        k("5", "5", 1.0, 5.0, R1),
+        k("6", "6", 1.0, 6.0, R1),
+        k("7", "7", 1.0, 7.0, R1),
+        k("8", "8", 1.0, 8.0, R1),
+        k("9", "9", 1.0, 9.0, R1),
+        k("0", "0", 1.0, 10.0, R1),
+        k("minus", "-", 1.0, 11.0, R1),
+        k("equal", "=", 1.0, 12.0, R1),
+        k("backspace", "Bksp", 2.0, 13.0, R1),
+        k("home", "Home", 1.0, NAV_COLUMN_X, R1),
     ],
     &[
-        k("tab", "Tab", 1.5),
-        k("q", "Q", 1.0),
-        k("w", "W", 1.0),
-        k("e", "E", 1.0),
-        k("r", "R", 1.0),
-        k("t", "T", 1.0),
-        k("y", "Y", 1.0),
-        k("u", "U", 1.0),
-        k("i", "I", 1.0),
-        k("o", "O", 1.0),
-        k("p", "P", 1.0),
-        k("leftbracket", "[", 1.0),
-        k("rightbracket", "]", 1.0),
-        k("backslash", "\\", 1.5),
-        k("pageup", "PgUp", 1.0),
+        k("tab", "Tab", 1.5, 0.0, R2),
+        k("q", "Q", 1.0, 1.5, R2),
+        k("w", "W", 1.0, 2.5, R2),
+        k("e", "E", 1.0, 3.5, R2),
+        k("r", "R", 1.0, 4.5, R2),
+        k("t", "T", 1.0, 5.5, R2),
+        k("y", "Y", 1.0, 6.5, R2),
+        k("u", "U", 1.0, 7.5, R2),
+        k("i", "I", 1.0, 8.5, R2),
+        k("o", "O", 1.0, 9.5, R2),
+        k("p", "P", 1.0, 10.5, R2),
+        k("leftbracket", "[", 1.0, 11.5, R2),
+        k("rightbracket", "]", 1.0, 12.5, R2),
+        k("backslash", "\\", 1.5, 13.5, R2),
+        k("pageup", "PgUp", 1.0, NAV_COLUMN_X, R2),
     ],
     &[
-        k("capslock", "CapsLock", 1.75),
-        k("a", "A", 1.0),
-        k("s", "S", 1.0),
-        k("d", "D", 1.0),
-        k("f", "F", 1.0),
-        k("g", "G", 1.0),
-        k("h", "H", 1.0),
-        k("j", "J", 1.0),
-        k("k", "K", 1.0),
-        k("l", "L", 1.0),
-        k("semicolon", ";", 1.0),
-        k("apostrophe", "'", 1.0),
-        k("enter", "Enter", 2.25),
-        k("pagedown", "PgDn", 1.0),
+        k("capslock", "CapsLock", 1.75, 0.0, R3),
+        k("a", "A", 1.0, 1.75, R3),
+        k("s", "S", 1.0, 2.75, R3),
+        k("d", "D", 1.0, 3.75, R3),
+        k("f", "F", 1.0, 4.75, R3),
+        k("g", "G", 1.0, 5.75, R3),
+        k("h", "H", 1.0, 6.75, R3),
+        k("j", "J", 1.0, 7.75, R3),
+        k("k", "K", 1.0, 8.75, R3),
+        k("l", "L", 1.0, 9.75, R3),
+        k("semicolon", ";", 1.0, 10.75, R3),
+        k("apostrophe", "'", 1.0, 11.75, R3),
+        k("enter", "Enter", 2.25, 12.75, R3),
+        k("pagedown", "PgDn", 1.0, NAV_COLUMN_X, R3),
     ],
     &[
-        k("shiftleft", "Shift", 2.25),
-        k("z", "Z", 1.0),
-        k("x", "X", 1.0),
-        k("c", "C", 1.0),
-        k("v", "V", 1.0),
-        k("b", "B", 1.0),
-        k("n", "N", 1.0),
-        k("m", "M", 1.0),
-        k("comma", ",", 1.0),
-        k("period", ".", 1.0),
-        k("slash", "/", 1.0),
-        k("shiftright", "Shift", 1.75),
-        k("up", "Up", 1.0),
-        k("tft", "TFT", 1.0),
+        k("shiftleft", "Shift", 2.25, 0.0, R4),
+        k("z", "Z", 1.0, 2.25, R4),
+        k("x", "X", 1.0, 3.25, R4),
+        k("c", "C", 1.0, 4.25, R4),
+        k("v", "V", 1.0, 5.25, R4),
+        k("b", "B", 1.0, 6.25, R4),
+        k("n", "N", 1.0, 7.25, R4),
+        k("m", "M", 1.0, 8.25, R4),
+        k("comma", ",", 1.0, 9.25, R4),
+        k("period", ".", 1.0, 10.25, R4),
+        k("slash", "/", 1.0, 11.25, R4),
+        k("shiftright", "Shift", 1.75, 12.25, R4),
+        // Air gap (14.0..14.5) separates the typing block from the arrow
+        // cluster; Up sits directly above Down and TFT above Right in the
+        // navigation column.
+        k("up", "Up", 1.0, 14.5, R4),
+        k("tft", "TFT", 1.0, NAV_COLUMN_X, R4),
     ],
     &[
-        k("ctrlleft", "Ctrl", 1.25),
-        k("win", "Win", 1.25),
-        k("altleft", "Alt", 1.25),
-        k("space", "Space", 6.25),
-        k("altright", "Alt", 1.0),
-        k("fn", "Fn", 1.0),
-        k("ctrlright", "Ctrl", 1.0),
-        k("left", "Left", 1.0),
-        k("down", "Down", 1.0),
-        k("right", "Right", 1.0),
+        k("ctrlleft", "Ctrl", 1.25, 0.0, R5),
+        k("win", "Win", 1.25, 1.25, R5),
+        k("altleft", "Alt", 1.25, 2.5, R5),
+        k("space", "Space", 6.25, 3.75, R5),
+        k("altright", "Alt", 1.0, 10.0, R5),
+        k("fn", "Fn", 1.0, 11.0, R5),
+        k("ctrlright", "Ctrl", 1.0, 12.0, R5),
+        // 0.5u gap after right Ctrl separates the inverted-T arrow cluster.
+        k("left", "Left", 1.0, 13.5, R5),
+        k("down", "Down", 1.0, 14.5, R5),
+        k("right", "Right", 1.0, NAV_COLUMN_X, R5),
     ],
 ];
 
@@ -137,15 +174,12 @@ pub fn all_key_ids() -> Vec<&'static str> {
 /// top-to-bottom) derived from the 75% layout geometry. Used by the RGB
 /// preview so effect axes follow columns/rows of the real keyboard.
 pub fn key_positions() -> BTreeMap<&'static str, (f32, f32)> {
-    let rows = KEY_ROWS.len() as f32;
     let mut map = BTreeMap::new();
-    for (row_index, row) in KEY_ROWS.iter().enumerate() {
-        let mut cursor = 0.0f32;
-        for key in *row {
-            let x = (cursor + key.width * 0.5) / KEYBOARD_UNITS;
-            let y = (row_index as f32 + 0.5) / rows;
+    for row in KEY_ROWS {
+        for key in row {
+            let x = (key.x + key.width * 0.5) / KEYBOARD_UNITS;
+            let y = (key.y + 0.5) / KEYBOARD_HEIGHT_UNITS;
             map.insert(key.id, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
-            cursor += key.width;
         }
     }
     map
@@ -593,6 +627,116 @@ mod tests {
         assert!(knob_x > tft_x * 0.5);
         assert!(tft_x > pgdn_x - 0.01);
         assert!(tft_x >= 0.9 && tft_y >= 0.75);
+    }
+
+    fn key_by_id(id: &str) -> Keycap {
+        KEY_ROWS
+            .iter()
+            .flat_map(|row| row.iter())
+            .find(|key| key.id == id)
+            .copied()
+            .unwrap_or_else(|| panic!("missing key {id}"))
+    }
+
+    #[test]
+    fn layout_matches_exploded_ak820_pro_geometry() {
+        let right = |key: Keycap| key.x + key.width;
+        // F-row groups with 0.25u gaps: Esc | F1–F4 | F5–F8 | F9–F12 | Del | Knob.
+        let esc = key_by_id("esc");
+        let f1 = key_by_id("f1");
+        let f4 = key_by_id("f4");
+        let f5 = key_by_id("f5");
+        let f8 = key_by_id("f8");
+        let f9 = key_by_id("f9");
+        let f12 = key_by_id("f12");
+        let del = key_by_id("del");
+        let knob = key_by_id("knob");
+        assert!((f1.x - (right(esc) + 0.25)).abs() < 1e-4);
+        assert!((f5.x - (right(f4) + 0.25)).abs() < 1e-4);
+        assert!((f9.x - (right(f8) + 0.25)).abs() < 1e-4);
+        assert!((del.x - (right(f12) + 0.25)).abs() < 1e-4);
+        assert!((knob.x - (right(del) + 0.5)).abs() < 1e-4);
+        assert_eq!(knob.x, NAV_COLUMN_X, "knob aligned to navigation column");
+
+        // Vertical gap between F-row and number row.
+        assert_eq!(KEY_ROW_Y[0], F);
+        assert!((KEY_ROW_Y[1] - (F + 1.0) - 0.25).abs() < 1e-4);
+
+        // 15u typing block separated from the 1u navigation column by 0.5u.
+        assert_eq!(del.y, f1.y);
+        let row1_grave = key_by_id("grave");
+        assert!(row1_grave.y > F + 1.0);
+        for id in ["backspace", "backslash", "enter"] {
+            let key = key_by_id(id);
+            assert!(
+                (right(key) - 15.0).abs() < 1e-4,
+                "{id} must end the 15u block"
+            );
+        }
+        assert!((right(key_by_id("shiftright")) - 14.0).abs() < 1e-4);
+        for id in ["home", "pageup", "pagedown", "tft", "right"] {
+            assert_eq!(key_by_id(id).x, NAV_COLUMN_X, "{id} in nav column");
+            assert_eq!(
+                key_by_id(id).y,
+                if id == "tft" {
+                    R4
+                } else if id == "right" {
+                    R5
+                } else {
+                    R1 + (match id {
+                        "pageup" => 1.0,
+                        "pagedown" => 2.0,
+                        _ => 0.0,
+                    })
+                }
+            );
+        }
+        assert!((NAV_COLUMN_X - 15.0 - 0.5).abs() < 1e-4);
+        assert_eq!(LED_INDICATOR_X, 15.25);
+
+        // Arrow cluster: 0.5u from modifiers, Up above Down, TFT right of Up
+        // and directly above Right.
+        let ctrlright = key_by_id("ctrlright");
+        let left = key_by_id("left");
+        let down = key_by_id("down");
+        let right_key = key_by_id("right");
+        let up = key_by_id("up");
+        let tft = key_by_id("tft");
+        assert!((left.x - (right(ctrlright) + 0.5)).abs() < 1e-4);
+        assert_eq!(down.x, left.x + 1.0);
+        assert_eq!(right_key.x, down.x + 1.0);
+        assert_eq!(up.x, down.x);
+        assert_eq!(up.y, R4);
+        assert_eq!(down.y, R5);
+        assert_eq!(tft.x, up.x + 1.0);
+        assert_eq!(tft.x, right_key.x);
+        assert!(tft.y < right_key.y);
+        assert_eq!(right(key_by_id("shiftright")), 14.0);
+        assert!((up.x - (right(key_by_id("shiftright")) + 0.5)).abs() < 1e-4);
+
+        // Physical key widths.
+        for (id, width) in [
+            ("backspace", 2.0),
+            ("tab", 1.5),
+            ("backslash", 1.5),
+            ("capslock", 1.75),
+            ("enter", 2.25),
+            ("shiftleft", 2.25),
+            ("shiftright", 1.75),
+            ("ctrlleft", 1.25),
+            ("win", 1.25),
+            ("altleft", 1.25),
+            ("space", 6.25),
+            ("altright", 1.0),
+            ("fn", 1.0),
+            ("ctrlright", 1.0),
+        ] {
+            assert_eq!(key_by_id(id).width, width, "width of {id}");
+        }
+        // Space row lands exactly on 15u and the arrow block on 16.5u.
+        assert_eq!(right(key_by_id("space")), 10.0);
+        assert_eq!(right(key_by_id("right")), 16.5);
+        assert_eq!(KEYBOARD_UNITS, 16.6);
     }
 
     #[test]

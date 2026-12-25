@@ -503,10 +503,15 @@ records `[light_index, R, G, B]` in sequential index order, covering
 table); the extra live address `0x6E` is not a keycap in the 81-key 75% layout
 and is ignored (it is not PrtSc). `protocol::gui_key_light_index` maps the 81
 key indices to GUI key ids and `protocol::decode_color_report` decodes a block
-(rejecting ACKs and non-sequential indices). `src/live_rgb.rs` polls the
-control interface in a background thread at ~18 ms per request while idle and
-pauses during command writes; when no device is present (or in `--dry-run`)
-the GUI uses the calibrated effect palettes from the supplied previews.
+(rejecting ACKs and non-sequential indices). It accepts both the 65-byte
+`00` + payload report captured on Windows and the 64-byte payload Linux
+hidraw returns for this unnumbered feature report (without the leading report
+ID). `src/live_rgb.rs` polls the control interface in a background thread at
+~18 ms per request while idle and pauses during command writes; it records the
+raw response preview for `AK820_LIVE_DEBUG=1` logs. When a keyboard is
+connected the GUI only shows these live device colours (waiting unlit for the
+first complete table); only offline/no-device previews simulate calibrated
+effect palettes and are badged `OFFLINE FALLBACK`.
 
 ## 8. Pending HID frames (capture list)
 

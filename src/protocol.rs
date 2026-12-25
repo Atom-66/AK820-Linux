@@ -206,6 +206,9 @@ pub fn gui_key_light_index(key_id: &str) -> Option<u8> {
 /// Full feature report returned by `GET_FEATURE` on the control collection:
 /// report ID `0x00` + 64-byte payload (16 entries of `[index, R, G, B]`).
 pub const COLOR_REPORT_LEN: usize = 65;
+/// Payload part of one colour report, without the leading report ID. Linux
+/// hidraw returns exactly these 64 bytes for unnumbered feature reports.
+pub const COLOR_REPORT_PAYLOAD_LEN: usize = COLOR_REPORT_LEN - 1;
 /// The complete live colour table covers `0x00..=0x8F` in nine 16-entry
 /// blocks returned cyclically by the device (~6 Hz full cycles).
 pub const COLOR_TABLE_ENTRIES: usize = 144;
@@ -213,28 +216,36 @@ pub const COLOR_TABLE_ENTRIES: usize = 144;
 /// the vendor `rgb-keyboard.xml`; the extra live address `0x6E` is not a key).
 pub const COLOR_KEY_COUNT: usize = 81;
 
-/// Decodes one `GET_FEATURE` colour block: 65 bytes with report ID `0x00`,
-/// then 16 `[index, R, G, B]` records whose indices are sequential and aligned
-/// to a 16-entry block (`0x00`, `0x10`, … `0x80`). Returns `None` for ACK
-/// replies (`04 20`/`04 02`/`04 f5` echoes) and malformed reports.
+/// Decodes one `GET_FEATURE` colour block: 16 `[index, R, G, B]` records whose
+/// indices are sequential and aligned to a 16-entry block (`0x00`, `0x10`, …
+/// `0x80`). Accepts both the 65-byte Windows report (`0x00` report ID +
+/// payload) and the 64-byte payload returned by Linux hidraw for unnumbered
+/// feature reports. Returns `None` for ACK replies (`04 20`/`04 02`/`04 f5`
+/// echoes) and malformed reports.
 pub fn decode_color_report(report: &[u8]) -> Option<Vec<(u8, [u8; 3])>> {
-    if report.len() != COLOR_REPORT_LEN || report[0] != REPORT_ID {
-        return None;
-    }
-    let base = report[1];
+    let payload = match report.len() {
+        COLOR_REPORT_LEN if report[0] == REPORT_ID => &report[1..],
+        COLOR_REPORT_PAYLOAD_LEN => report,
+        _ => return None,
+    };
+    let base = payload[0];
     if !base.is_multiple_of(16) || base > 0x80 {
         return None;
     }
     let mut entries = Vec::with_capacity(16);
     for index in 0..16 {
-        let offset = 1 + 4 * index;
+        let offset = 4 * index;
         let expected = base.wrapping_add(index as u8);
-        if report[offset] != expected {
+        if payload[offset] != expected {
             return None;
         }
         entries.push((
             expected,
-            [report[offset + 1], report[offset + 2], report[offset + 3]],
+            [
+                payload[offset + 1],
+                payload[offset + 2],
+                payload[offset + 3],
+            ],
         ));
     }
     Some(entries)
@@ -1162,6 +1173,26 @@ mod tests {
         assert_eq!(entries[10], (0x0a, [49, 79, 79]));
         assert_eq!(entries[14], (0x0e, [0, 0, 0]));
         assert_eq!(entries[15], (0x0f, [0, 0, 0]));
+    }
+
+    #[test]
+    fn color_report_accepts_linux_hidraw_64_byte_payload_and_rejects_bad_report_id() {
+        let win = decode_hex(
+            "00100000001100000012000000133c193b147dbcbc15a86246166f2d5b17300000183f797c19a800001a7496751b6ca3a31c274f131d5f49281e1a4e411f0c4e13",
+        );
+        assert_eq!(win.len(), 65);
+        let linux = win[1..].to_vec();
+        assert_eq!(linux.len(), 64);
+        let from_win = decode_color_report(&win).unwrap();
+        let from_linux = decode_color_report(&linux).unwrap();
+        assert_eq!(from_win, from_linux);
+        assert_eq!(from_linux[3], (0x13, [60, 25, 59]));
+        // A 65-byte report with a non-zero report ID stays invalid.
+        let mut bad_id = win.clone();
+        bad_id[0] = 0x01;
+        assert!(decode_color_report(&bad_id).is_none());
+        // Zeroed 64-byte payload is not a colour block.
+        assert!(decode_color_report(&[0u8; 64]).is_none());
     }
 
     #[test]

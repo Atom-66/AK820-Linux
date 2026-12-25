@@ -845,6 +845,50 @@ mod tests {
     }
 
     #[test]
+    fn static_single_colour_fills_every_key_with_clean_base_colour() {
+        let base = [255, 0, 0];
+        let positions = crate::model::key_positions();
+        for t in [0.0, 0.75, 4.25] {
+            for (index, (id, (x, y))) in positions.iter().enumerate() {
+                let rgb = preview_color_xy(
+                    1,
+                    base,
+                    0, // Single color
+                    5, // max brightness
+                    3,
+                    0,
+                    t,
+                    *x,
+                    *y,
+                    index,
+                    positions.len(),
+                );
+                assert_eq!(rgb, base, "static single key {id} at t={t} not clean red");
+            }
+        }
+        // Dimmer brightness scales uniformly, still one hue only (R>0, G=B=0).
+        for (index, (_, (x, y))) in positions.iter().enumerate() {
+            let rgb = preview_color_xy(1, base, 0, 3, 3, 0, 1.0, *x, *y, index, positions.len());
+            assert_eq!(rgb, [153, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn static_colourful_and_mode_06_use_their_own_palettes_not_stale_ones() {
+        // 01 static Colorful is time-independent and multicolour.
+        let left_a = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.05, 0.5, 0, 80);
+        let left_b = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 3.0, 0.05, 0.5, 0, 80);
+        let right = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.95, 0.5, 10, 80);
+        assert_eq!(left_a, left_b);
+        assert_ne!(left_a, right);
+        assert_eq!(left_a, calibrated_color(1, 0.05 * 300.0));
+        // 06 colourful keeps its own calibrated palette and is never monochrome.
+        let m6 = preview_color_xy(6, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.3, 0.4, 5, 80);
+        let m1 = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.3, 0.4, 5, 80);
+        assert_ne!(m6, m1, "mode 06 must not reuse static palette slot");
+    }
+
+    #[test]
     fn every_mode_produces_bounded_colours() {
         for mode in 0..LIGHT_MODE_COUNT {
             for key in [0usize, 17, 79] {

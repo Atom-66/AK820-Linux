@@ -5,6 +5,45 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.3] - 2026-12-25
+
+### Fixed
+
+- Live preview no longer hides a failed live read behind a `Calibrated palette`
+  badge. Root cause: Linux hidraw returns unnumbered `GET_FEATURE` reports as
+  a 64-byte payload without the leading `0x00` report ID (Windows returns
+  65 bytes), while the decoder only accepted 65 bytes. `decode_color_report`
+  now accepts both the 65-byte Windows report and the 64-byte Linux payload,
+  so the nine-block table becomes ready and the preview shows the real
+  per-key colours. Raw response bytes are logged with `AK820_LIVE_DEBUG=1`
+  (`raw16`, `live_connected`, `using_fallback`, `source`, `transport`).
+- A connected keyboard now shows only real `GET_FEATURE` colours for every
+  effect mode `00..19`; while the first complete table is pending the preview
+  stays unlit (`Waiting for live GET_FEATURE`) and never displays simulated
+  colours. Simulated palettes are restricted to offline/no-device previews
+  and are labelled `OFFLINE FALLBACK` (with an explanatory caption); the
+  `Calibrated palette` label was removed from the UI and translations.
+  `--dry-run` no longer disables live preview reads (only writes), the
+  preview repaints while waiting for data, and HID open errors are surfaced
+  instead of being swallowed as "no device".
+- Rebuilt the preview keyboard geometry 1:1 against the physical AK820 Pro:
+  exploded F-row groups (`Esc | F1–F4 | F5–F8 | F9–F12 | Del`), 0.25u extra
+  vertical gap below the F-row, standalone round Knob aligned to the right
+  navigation column, a 0.5u bezel gap with `C/W/B` indicator LEDs between the
+  15u typing block and `Home/PgUp/PgDn`, `Up` directly above `Down`, `TFT`
+  directly right of `Up` and above `Right` in the navigation column, and a
+  0.5u gap between the right `Ctrl` and the arrow cluster. Physical widths
+  (`Bksp 2u`, `Tab 1.5u`, `\\ 1.5u`, `Caps 1.75u`, `Enter 2.25u`, shifts,
+  `Space 6.25u`, 1.25u left modifiers, 1u right modifiers) and a compact
+  aspect-preserving scale keep the whole Lighting page unclipped at
+  1260×840.
+- Added tests for 64-byte Linux payload decoding, all 20 effect modes rendered
+  verbatim from live data (simulated palette call count zero), connected
+  waiting state, offline-fallback labelling, clean single-colour static fill,
+  static/colourful/06 palette separation, and exploded geometry/widths;
+  captured static red, static colourful and glittering `GET_FEATURE` fixtures
+  render live/offline screenshots.
+
 ## [0.7.2] - 2026-12-25
 
 ### Fixed

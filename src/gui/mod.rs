@@ -522,6 +522,8 @@ pub struct GuiApp {
     pub live_pause: Arc<AtomicBool>,
     pub live_active: Arc<AtomicBool>,
     pub live_stop: Arc<AtomicBool>,
+    /// Last `ak820-preview` debug line printed (state transitions only).
+    pub last_preview_debug: Option<String>,
     /// Whether this process can actually unmap/remap its native window
     /// (X11 backend, including XWayland). winit's Wayland backend ignores
     /// `ViewportCommand::Visible(false)`.
@@ -601,14 +603,14 @@ impl GuiApp {
         let live_pause = Arc::new(AtomicBool::new(false));
         let live_active = Arc::new(AtomicBool::new(false));
         let live_stop = Arc::new(AtomicBool::new(false));
-        if !dry_run {
-            live_rgb::spawn(
-                live_rgb.clone(),
-                live_pause.clone(),
-                live_active.clone(),
-                live_stop.clone(),
-            );
-        }
+        // Reading GET_FEATURE is not a write: live preview stays available in
+        // dry-run too (dry-run only suppresses outgoing command frames).
+        live_rgb::spawn(
+            live_rgb.clone(),
+            live_pause.clone(),
+            live_active.clone(),
+            live_stop.clone(),
+        );
         let effective_start_hidden = start_hidden && can_hide_to_tray;
         let mut app = Self {
             icon_texture,
@@ -684,6 +686,7 @@ impl GuiApp {
             live_pause,
             live_active,
             live_stop,
+            last_preview_debug: None,
         };
         if start_hidden && !effective_start_hidden {
             // A hidden launch without a tray or without a hide-capable window
@@ -729,12 +732,17 @@ impl GuiApp {
     }
 
     /// Live colours when the poller has a fresh full table; empty otherwise.
+    /// Reads are allowed in dry-run too (dry-run only blocks writes).
     pub fn live_colors(&self) -> Option<std::collections::BTreeMap<String, [u8; 3]>> {
-        if self.dry_run {
+        let state = self.live_rgb.lock().ok()?;
+        if !state.connected || !state.ready {
             return None;
         }
-        let state = self.live_rgb.lock().ok()?;
-        if !state.fresh(Duration::from_millis(1200)) {
+        if !state
+            .last_update
+            .map(|at| at.elapsed() <= Duration::from_millis(live_rgb::LIVE_FRESH_MS))
+            .unwrap_or(false)
+        {
             return None;
         }
         Some(state.key_colors())
@@ -785,13 +793,30 @@ impl GuiApp {
     }
 
     pub fn is_connected(&self) -> bool {
-        !self.interfaces.is_empty()
+        if !self.interfaces.is_empty() {
+            return true;
+        }
+        // The live poller may have a device even before the cached interface
+        // list refreshes (e.g. after hot-plug).
+        self.live_rgb
+            .lock()
+            .map(|state| state.connected || state.device_path.is_some())
+            .unwrap_or(false)
     }
 
     /// Human connection mode based on the detected PID (wired vs 2.4 GHz dongle).
     pub fn connection_mode(&self) -> &'static str {
         if self.interfaces.is_empty() {
-            "No device"
+            if self
+                .live_rgb
+                .lock()
+                .map(|state| state.connected)
+                .unwrap_or(false)
+            {
+                "USB"
+            } else {
+                "No device"
+            }
         } else if self
             .interfaces
             .iter()
@@ -1586,13 +1611,7 @@ impl GuiApp {
 
     fn update_live_activity(&self, ctx: &egui::Context) {
         let viewport = ctx.input(|input| input.viewport().clone());
-        let active = live_polling_enabled(
-            self.hidden,
-            self.quitting,
-            self.dry_run,
-            self.tab,
-            &viewport,
-        );
+        let active = live_polling_enabled(self.hidden, self.quitting, self.tab, &viewport);
         let previous = self.live_active.swap(active, Ordering::SeqCst);
         if previous != active && std::env::var_os("AK820_LIVE_DEBUG").is_some() {
             let requests = self
@@ -2032,17 +2051,15 @@ fn x11_display_available() -> bool {
 
 /// GET_FEATURE polling runs only while the window is shown and an RGB preview
 /// tab (Lighting or Per-Key RGB) is open; hidden/minimized/occluded windows and
-/// every other tab keep it fully stopped.
+/// every other tab keep it fully stopped. Dry-run does not disable reads.
 fn live_polling_enabled(
     hidden: bool,
     quitting: bool,
-    dry_run: bool,
     tab: Tab,
     viewport: &egui::ViewportInfo,
 ) -> bool {
     !hidden
         && !quitting
-        && !dry_run
         && matches!(tab, Tab::Lighting | Tab::PerKey)
         && viewport.visible().unwrap_or(true)
         && viewport.minimized != Some(true)
@@ -2222,20 +2239,8 @@ mod tests {
     #[test]
     fn live_polling_gate_follows_window_and_tab_state() {
         let mut viewport = egui::ViewportInfo::default();
-        assert!(live_polling_enabled(
-            false,
-            false,
-            false,
-            Tab::Lighting,
-            &viewport
-        ));
-        assert!(live_polling_enabled(
-            false,
-            false,
-            false,
-            Tab::PerKey,
-            &viewport
-        ));
+        assert!(live_polling_enabled(false, false, Tab::Lighting, &viewport));
+        assert!(live_polling_enabled(false, false, Tab::PerKey, &viewport));
         for tab in [
             Tab::Overview,
             Tab::Keys,
@@ -2244,32 +2249,14 @@ mod tests {
             Tab::Diagnostics,
             Tab::About,
         ] {
-            assert!(!live_polling_enabled(false, false, false, tab, &viewport));
+            assert!(!live_polling_enabled(false, false, tab, &viewport));
         }
-        assert!(!live_polling_enabled(
-            true,
-            false,
-            false,
-            Tab::Lighting,
-            &viewport
-        ));
-        assert!(!live_polling_enabled(
-            false,
-            true,
-            false,
-            Tab::Lighting,
-            &viewport
-        ));
-        assert!(!live_polling_enabled(
-            false,
-            false,
-            true,
-            Tab::Lighting,
-            &viewport
-        ));
+        assert!(!live_polling_enabled(true, false, Tab::Lighting, &viewport));
+        assert!(!live_polling_enabled(false, true, Tab::Lighting, &viewport));
+        // `--dry-run` only blocks writes; live GET_FEATURE preview reads stay on.
+        assert!(live_polling_enabled(false, false, Tab::Lighting, &viewport));
         viewport.minimized = Some(true);
         assert!(!live_polling_enabled(
-            false,
             false,
             false,
             Tab::Lighting,
@@ -2280,17 +2267,10 @@ mod tests {
         assert!(!live_polling_enabled(
             false,
             false,
-            false,
             Tab::Lighting,
             &viewport
         ));
         viewport.occluded = Some(false);
-        assert!(live_polling_enabled(
-            false,
-            false,
-            false,
-            Tab::Lighting,
-            &viewport
-        ));
+        assert!(live_polling_enabled(false, false, Tab::Lighting, &viewport));
     }
 }

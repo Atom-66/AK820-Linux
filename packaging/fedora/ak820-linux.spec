@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.2
+Version:        0.7.3
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,14 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.3-1
+- Fix live preview on Linux: decode 64-byte hidraw GET_FEATURE payloads, log
+  raw frames/status, never mask live failures as "Calibrated palette"; connected
+  keyboards show only real device colours and offline palettes are explicitly
+  labelled OFFLINE FALLBACK.
+- Rebuild the preview keyboard 1:1 with physical AK820 Pro geometry: F-row
+  groups, knob column, C/W/B LED gap, arrow cluster and TFT placement, exact
+  key widths, fitting 1260x840.
 * Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.2-1
 - Fix live GET_FEATURE RGB index mapping: 81 real key LEDs per vendor layout,
   remove bogus PrtSc/0x6E entry and per-key table slot shift; ignore 0x6E.
