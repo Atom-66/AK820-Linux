@@ -78,6 +78,14 @@ pub const LIGHT_MODES: [&str; 20] = [
     "tilt",
     "shuttle",
 ];
+/// HID wire mode IDs ordered by the physical AK820 Pro keyboard TFT menu
+/// number (`00`..=`19`, verified on `0C45:8009`):
+/// - `00` = wire `0` (`off`)
+/// - `01`..=`09` = wire `11`..=`19` (`rolling`..`shuttle`)
+/// - `10`..=`19` = wire `1`..=`10` (`static`..`scrolling`)
+pub const LIGHT_MODES_KEYBOARD_ORDER: [u8; 20] = [
+    0, 11, 12, 13, 14, 15, 16, 17, 18, 19, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+];
 pub const LIGHT_DEFAULT_BRIGHTNESS: u8 = 5;
 pub const LIGHT_DEFAULT_SPEED: u8 = 3;
 pub const LIGHT_BRIGHTNESS_MAX: u8 = 5;
@@ -315,6 +323,27 @@ pub fn direction_arrow(mode: u8, direction: u8) -> Option<DirectionArrow> {
         (11 | 12 | 16 | 18, 0x01) => Some(DirectionArrow::Left),
         (11 | 12 | 16 | 18, _) => Some(DirectionArrow::Right),
         _ => None,
+    }
+}
+
+/// Maps a HID wire mode ID (`0..=19`) to the mode number displayed on the
+/// physical AK820 Pro keyboard TFT screen (`0..=19`).
+pub const fn light_mode_keyboard_number(wire_mode: u8) -> u8 {
+    match wire_mode {
+        0 => 0,
+        1..=10 => wire_mode + 9,
+        11..=19 => wire_mode - 10,
+        _ => wire_mode,
+    }
+}
+
+/// Maps a physical AK820 Pro keyboard TFT mode number (`0..=19`) to its HID
+/// wire mode ID (`0..=19`).
+pub const fn light_mode_from_keyboard_number(kb_num: u8) -> Option<u8> {
+    if (kb_num as usize) < LIGHT_MODES_KEYBOARD_ORDER.len() {
+        Some(LIGHT_MODES_KEYBOARD_ORDER[kb_num as usize])
+    } else {
+        None
     }
 }
 
@@ -879,6 +908,38 @@ mod tests {
             );
         }
         assert_eq!(light_mode_name(20), None);
+    }
+
+    #[test]
+    fn keyboard_mode_numbers_match_hardware_tft_mapping() {
+        let expected_wire_by_kb: [(u8, u8, &str); 20] = [
+            (0, 0, "off"),
+            (1, 11, "rolling"),
+            (2, 12, "rotating"),
+            (3, 13, "explode"),
+            (4, 14, "launch"),
+            (5, 15, "ripples"),
+            (6, 16, "flowing"),
+            (7, 17, "pulsating"),
+            (8, 18, "tilt"),
+            (9, 19, "shuttle"),
+            (10, 1, "static"),
+            (11, 2, "singleon"),
+            (12, 3, "singleoff"),
+            (13, 4, "glittering"),
+            (14, 5, "falling"),
+            (15, 6, "colourful"),
+            (16, 7, "breath"),
+            (17, 8, "spectrum"),
+            (18, 9, "outward"),
+            (19, 10, "scrolling"),
+        ];
+        for (kb_num, wire_id, name) in expected_wire_by_kb {
+            assert_eq!(light_mode_from_keyboard_number(kb_num), Some(wire_id));
+            assert_eq!(light_mode_keyboard_number(wire_id), kb_num);
+            assert_eq!(light_mode_name(wire_id), Some(name));
+        }
+        assert_eq!(light_mode_from_keyboard_number(20), None);
     }
 
     #[test]

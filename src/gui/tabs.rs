@@ -8,7 +8,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Stroke};
 use crate::device;
 use crate::lighting;
 use crate::model;
-use crate::protocol::{self, DateTime, LIGHT_MODES};
+use crate::protocol::{self, DateTime, LIGHT_MODES_KEYBOARD_ORDER};
 use crate::settings::KeyboardLanguage;
 use crate::update::{self, InstallOutcome};
 
@@ -238,19 +238,19 @@ impl GuiApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr!(lang, "Effect")).size(12.5));
                     let current = lighting::mode_name(self.profile.config.rgb_mode);
+                    let current_num =
+                        protocol::light_mode_keyboard_number(self.profile.config.rgb_mode);
                     egui::ComboBox::from_id_salt("quick_mode")
-                        .selected_text(format!(
-                            "{:02} — {}",
-                            self.profile.config.rgb_mode,
-                            tr!(lang, current)
-                        ))
+                        .selected_text(format!("{:02} — {}", current_num, tr!(lang, current)))
                         .width(170.0)
                         .show_ui(ui, |ui| {
-                            for (id, name) in LIGHT_MODES.iter().enumerate() {
+                            for (kb_num, &wire_id) in LIGHT_MODES_KEYBOARD_ORDER.iter().enumerate()
+                            {
+                                let name = lighting::mode_name(wire_id);
                                 ui.selectable_value(
                                     &mut self.profile.config.rgb_mode,
-                                    id as u8,
-                                    format!("{id:02} — {}", tr!(lang, *name)),
+                                    wire_id,
+                                    format!("{kb_num:02} — {}", tr!(lang, name)),
                                 );
                             }
                         });
@@ -499,10 +499,10 @@ impl GuiApp {
                     section_title(ui, tr!(lang, "Effect modes"));
                     ui.add_space(4.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    for (index, name) in LIGHT_MODES.iter().enumerate() {
-                        let id = index as u8;
-                        if mode_item(ui, id, tr!(lang, *name), mode == id) {
-                            new_mode = Some(id);
+                    for (kb_num, &wire_id) in LIGHT_MODES_KEYBOARD_ORDER.iter().enumerate() {
+                        let name = lighting::mode_name(wire_id);
+                        if mode_item(ui, kb_num as u8, tr!(lang, name), mode == wire_id) {
+                            new_mode = Some(wire_id);
                         }
                     }
                 });
@@ -564,7 +564,7 @@ impl GuiApp {
                             lang,
                             "{} · mode {} ({}) · brightness {}/5 · speed {}/5 · direction {}",
                             self.settings.active_profile,
-                            format!("{mode:02}"),
+                            format!("{:02}", protocol::light_mode_keyboard_number(mode)),
                             tr!(lang, lighting::mode_name(mode)),
                             brightness,
                             speed,
@@ -630,7 +630,12 @@ impl GuiApp {
                                 RichText::new(trf!(
                                     lang,
                                     "Effect: {} — {}",
-                                    format!("{:02}", self.profile.config.rgb_mode),
+                                    format!(
+                                        "{:02}",
+                                        protocol::light_mode_keyboard_number(
+                                            self.profile.config.rgb_mode
+                                        )
+                                    ),
                                     tr!(lang, lighting::mode_name(self.profile.config.rgb_mode))
                                 ))
                                 .size(12.5)
