@@ -15,7 +15,6 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../../packaging/icons/ak820-linux-25
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayEvent {
-    ToggleWindow,
     ShowWindow,
     SyncTime,
     SelectProfile(String),
@@ -105,7 +104,9 @@ impl ksni::Tray for Ak820Tray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.shared.push(TrayEvent::ToggleWindow);
+        // Left click restores/focuses the window (requirement: tray click shows
+        // the window; closing X hides it to the tray).
+        self.shared.push(TrayEvent::ShowWindow);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {

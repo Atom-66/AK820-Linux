@@ -10,8 +10,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use image::codecs::gif::GifDecoder;
-use image::{AnimationDecoder, ImageReader};
+use image::codecs::gif::{GifDecoder, GifEncoder, Repeat};
+use image::{AnimationDecoder, Delay, Frame as GifFrame, ImageReader, RgbaImage};
 
 pub const TFT_SIZE: usize = 128;
 pub const TFT_HEADER_LEN: usize = 256;
@@ -290,6 +290,339 @@ pub fn format_bytes(bytes: usize) -> String {
     }
 }
 
+fn glyph_5x7(ch: char) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        'A' => [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+        'B' => [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+        'C' => [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
+        'D' => [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
+        'E' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+        'F' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10],
+        'G' => [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0e],
+        'H' => [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+        'I' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0c],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+        'M' => [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'O' => [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+        'P' => [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+        'Q' => [0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d],
+        'R' => [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+        'S' => [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
+        'T' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11],
+        'X' => [0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f],
+        '0' => [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e],
+        '1' => [0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e],
+        '2' => [0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f],
+        '3' => [0x1e, 0x01, 0x01, 0x0e, 0x01, 0x01, 0x1e],
+        '4' => [0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02],
+        '5' => [0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e],
+        '6' => [0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e],
+        '7' => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e],
+        '9' => [0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c],
+        ' ' => [0; 7],
+        '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+        '?' => [0x0e, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
+        ',' => [0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08],
+        ':' => [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00],
+        '-' => [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00],
+        '_' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1f],
+        '+' => [0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00],
+        '=' => [0x00, 0x00, 0x1f, 0x00, 0x1f, 0x00, 0x00],
+        '/' => [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
+        '*' => [0x00, 0x04, 0x15, 0x0e, 0x15, 0x04, 0x00],
+        '#' => [0x0a, 0x0a, 0x1f, 0x0a, 0x1f, 0x0a, 0x0a],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        _ => [0x1f, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1f],
+    }
+}
+
+/// One editable 128×128 frame with its playback delay.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditorFrame {
+    pub rgba: Vec<u8>,
+    pub delay_ms: u32,
+}
+
+impl EditorFrame {
+    pub fn blank(delay_ms: u32) -> Self {
+        Self {
+            rgba: [0u8, 0, 0, 255].repeat(TFT_SIZE * TFT_SIZE),
+            delay_ms: delay_ms.clamp(20, 4000),
+        }
+    }
+
+    pub fn from_processed(frame: &ProcessedFrame) -> Self {
+        Self {
+            rgba: frame.rgba.clone(),
+            delay_ms: frame.delay_ms.clamp(20, 4000),
+        }
+    }
+
+    pub fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
+        let offset = (y * TFT_SIZE + x) * 4;
+        [
+            self.rgba[offset],
+            self.rgba[offset + 1],
+            self.rgba[offset + 2],
+            self.rgba[offset + 3],
+        ]
+    }
+}
+
+/// Editable TFT animation: ordered frames, selection, undo snapshots and
+/// raster editing operations (brush, fill, text, GIF export, upload blob).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TftDocument {
+    pub frames: Vec<EditorFrame>,
+    pub selected: usize,
+    undo: Vec<Vec<EditorFrame>>,
+}
+
+impl Default for TftDocument {
+    fn default() -> Self {
+        Self::blank_document()
+    }
+}
+
+impl TftDocument {
+    pub fn blank_document() -> Self {
+        Self {
+            frames: vec![EditorFrame::blank(100)],
+            selected: 0,
+            undo: Vec::new(),
+        }
+    }
+
+    pub fn from_processed(processed: Vec<ProcessedFrame>) -> Self {
+        let frames: Vec<EditorFrame> = processed
+            .iter()
+            .filter(|frame| frame.rgba.len() == TFT_SIZE * TFT_SIZE * 4)
+            .map(EditorFrame::from_processed)
+            .collect();
+        if frames.is_empty() {
+            return Self::blank_document();
+        }
+        Self {
+            frames,
+            selected: 0,
+            undo: Vec::new(),
+        }
+    }
+
+    pub fn from_raw(raw: &[RawFrame], options: TftOptions) -> Self {
+        Self::from_processed(process_animation(raw, options))
+    }
+
+    pub fn frame_count(&self) -> usize {
+        self.frames.len()
+    }
+
+    pub fn current(&self) -> &EditorFrame {
+        let index = self.selected.min(self.frames.len().saturating_sub(1));
+        &self.frames[index]
+    }
+
+    pub fn current_mut(&mut self) -> &mut EditorFrame {
+        let index = self.selected.min(self.frames.len().saturating_sub(1));
+        &mut self.frames[index]
+    }
+
+    pub fn clamp_selected(&mut self) {
+        if self.frames.is_empty() {
+            self.frames.push(EditorFrame::blank(100));
+        }
+        self.selected = self.selected.min(self.frames.len() - 1);
+    }
+
+    pub fn push_undo(&mut self) {
+        self.undo.push(self.frames.clone());
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+    }
+
+    pub fn undo(&mut self) -> bool {
+        if let Some(previous) = self.undo.pop() {
+            self.frames = previous;
+            self.clamp_selected();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn reset_blank(&mut self) {
+        self.push_undo();
+        self.frames = vec![EditorFrame::blank(100)];
+        self.selected = 0;
+    }
+
+    pub fn add_frame(&mut self) {
+        self.push_undo();
+        let delay = self.current().delay_ms;
+        let insert = (self.selected + 1).min(self.frames.len());
+        self.frames.insert(insert, EditorFrame::blank(delay));
+        self.selected = insert;
+    }
+
+    pub fn duplicate_frame(&mut self) {
+        if self.frames.is_empty() {
+            self.reset_blank();
+            return;
+        }
+        self.push_undo();
+        let copy = self.current().clone();
+        let insert = (self.selected + 1).min(self.frames.len());
+        self.frames.insert(insert, copy);
+        self.selected = insert;
+    }
+
+    pub fn delete_frame(&mut self) -> bool {
+        if self.frames.len() <= 1 {
+            return false;
+        }
+        self.push_undo();
+        self.frames.remove(self.selected);
+        self.clamp_selected();
+        true
+    }
+
+    pub fn set_delay(&mut self, delay_ms: u32) {
+        if self.frames.is_empty() {
+            return;
+        }
+        self.push_undo();
+        let index = self.selected.min(self.frames.len() - 1);
+        self.frames[index].delay_ms = delay_ms.clamp(20, 4000);
+    }
+
+    pub fn fill_selected(&mut self, color: [u8; 4]) {
+        self.push_undo();
+        let frame = self.current_mut();
+        for pixel in frame.rgba.as_chunks_mut::<4>().0 {
+            pixel.copy_from_slice(&color);
+        }
+    }
+
+    pub fn clear_selected(&mut self) {
+        self.fill_selected([0, 0, 0, 255]);
+    }
+
+    pub fn paint_pixel_raw(&mut self, x: i32, y: i32, color: [u8; 4]) {
+        if self.frames.is_empty() {
+            self.frames.push(EditorFrame::blank(100));
+        }
+        if x < 0 || y < 0 || x >= TFT_SIZE as i32 || y >= TFT_SIZE as i32 {
+            return;
+        }
+        let offset = (y as usize * TFT_SIZE + x as usize) * 4;
+        let frame = self.current_mut();
+        frame.rgba[offset..offset + 4].copy_from_slice(&color);
+    }
+
+    pub fn paint_brush_raw(&mut self, cx: i32, cy: i32, radius: u32, color: [u8; 4]) {
+        let r = radius as i32;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy <= r * r {
+                    self.paint_pixel_raw(cx + dx, cy + dy, color);
+                }
+            }
+        }
+    }
+
+    /// Rasterises text using a built-in 5×7 pixel font (lowercase is mapped to
+    /// uppercase) at `(x, y)` with an integer scale of `size` (1..=8).
+    pub fn draw_text(&mut self, text: &str, x: i32, y: i32, size: u32, color: [u8; 4]) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        self.push_undo();
+        let scale = size.clamp(1, 8) as i32;
+        let mut cursor_x = x;
+        for ch in text.chars() {
+            let glyph = glyph_5x7(ch);
+            for (row, bits) in glyph.iter().enumerate() {
+                for col in 0..5 {
+                    if bits & (1 << (4 - col)) != 0 {
+                        for sy in 0..scale {
+                            for sx in 0..scale {
+                                let px = cursor_x + col * scale + sx;
+                                let py = y + row as i32 * scale + sy;
+                                self.paint_pixel_raw(px, py, color);
+                            }
+                        }
+                    }
+                }
+            }
+            cursor_x += 6 * scale;
+        }
+        true
+    }
+
+    /// Wraps the editable frames into the 128×128 upload blob layout.
+    pub fn build_upload_blob(&self) -> Result<Vec<u8>, String> {
+        let processed: Vec<ProcessedFrame> = self
+            .frames
+            .iter()
+            .map(|frame| ProcessedFrame {
+                rgba: frame.rgba.clone(),
+                delay_ms: frame.delay_ms,
+            })
+            .collect();
+        build_blob(&processed)
+    }
+
+    /// Writes the animation as an infinite-looping GIF (128×128, per-frame
+    /// delays preserved).
+    pub fn export_gif(&self, path: &Path) -> Result<(), String> {
+        if self.frames.is_empty() {
+            return Err("Brak klatek do eksportu GIF.".to_owned());
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| format!("Nie można utworzyć {}: {err}", parent.display()))?;
+            }
+        }
+        let file = File::create(path)
+            .map_err(|err| format!("Nie można utworzyć {}: {err}", path.display()))?;
+        let mut encoder = GifEncoder::new(file);
+        encoder
+            .set_repeat(Repeat::Infinite)
+            .map_err(|err| format!("Błąd GIF: {err}"))?;
+        for frame in &self.frames {
+            let image = RgbaImage::from_raw(TFT_SIZE as u32, TFT_SIZE as u32, frame.rgba.clone())
+                .ok_or_else(|| "Nieprawidłowy rozmiar klatki TFT.".to_owned())?;
+            let gif_frame = GifFrame::from_parts(
+                image,
+                0,
+                0,
+                Delay::from_numer_denom_ms(frame.delay_ms.max(20), 1),
+            );
+            encoder
+                .encode_frame(gif_frame)
+                .map_err(|err| format!("Błąd zapisu klatki GIF: {err}"))?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,5 +711,76 @@ mod tests {
         assert_eq!(processed.len(), 3);
         assert_eq!(processed[0].delay_ms, 100);
         assert!(processed[0].rgba[0] > 100);
+    }
+
+    #[test]
+    fn editor_brush_text_and_undo_modify_frames() {
+        let mut doc = TftDocument::blank_document();
+        assert_eq!(doc.frame_count(), 1);
+        assert_eq!(doc.current().pixel(0, 0), [0, 0, 0, 255]);
+        doc.push_undo();
+        doc.paint_brush_raw(10, 12, 2, [255, 0, 0, 255]);
+        assert_eq!(doc.current().pixel(10, 12), [255, 0, 0, 255]);
+        assert_eq!(doc.current().pixel(12, 12), [255, 0, 0, 255]);
+        assert_eq!(doc.current().pixel(13, 12), [0, 0, 0, 255]);
+        assert!(doc.undo());
+        assert_eq!(doc.current().pixel(10, 12), [0, 0, 0, 255]);
+
+        assert!(doc.draw_text("AB", 4, 4, 2, [0, 255, 0, 255]));
+        assert!(doc
+            .current()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel == &[0, 255, 0, 255]));
+        let after_text = doc.current().clone();
+        assert!(doc.undo());
+        assert_ne!(doc.current(), &after_text);
+        assert!(!doc.can_undo());
+    }
+
+    #[test]
+    fn editor_frame_operations_and_upload_blob() {
+        let mut doc = TftDocument::blank_document();
+        doc.fill_selected([255, 0, 0, 255]);
+        doc.add_frame();
+        assert_eq!(doc.frame_count(), 2);
+        assert_eq!(doc.selected, 1);
+        doc.fill_selected([0, 0, 255, 255]);
+        doc.set_delay(200);
+        assert_eq!(doc.current().delay_ms, 200);
+        doc.duplicate_frame();
+        assert_eq!(doc.frame_count(), 3);
+        assert!(doc.delete_frame());
+        assert_eq!(doc.frame_count(), 2);
+        let blob = doc.build_upload_blob().unwrap();
+        assert_eq!(blob[0], 2);
+        assert_eq!(blob[1], 50); // first frame 100 ms -> 50
+        assert_eq!(blob[2], 100); // second frame 200 ms -> 100
+        assert_eq!(blob.len() % 4096, 0);
+    }
+
+    #[test]
+    fn editor_gif_export_roundtrips_through_loader() {
+        let mut doc = TftDocument::blank_document();
+        doc.fill_selected([255, 0, 0, 255]);
+        doc.set_delay(150);
+        doc.add_frame();
+        doc.fill_selected([0, 255, 0, 255]);
+        doc.set_delay(250);
+        let dir = std::env::temp_dir().join(format!("ak820-tft-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("animation.gif");
+        doc.export_gif(&path).unwrap();
+        let loaded = load_animation(&path).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].width, 128);
+        assert_eq!(loaded[0].height, 128);
+        assert_eq!(loaded[0].delay_ms, 150);
+        assert_eq!(loaded[1].delay_ms, 250);
+        assert_eq!(&loaded[0].rgba[..3], &[255, 0, 0]);
+        assert_eq!(&loaded[1].rgba[..3], &[0, 255, 0]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

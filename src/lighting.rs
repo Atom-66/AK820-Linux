@@ -120,14 +120,248 @@ fn hash(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
+/// Optional key-press pulse that drives the reactive effects (singleon,
+/// explode, launch, ripples). `age` is seconds since the key at
+/// `(origin_x, origin_y)` was pressed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreviewPulse {
+    pub origin_x: f32,
+    pub origin_y: f32,
+    pub age: f32,
+}
+
+/// Reactive modes that stay dark until a key is pressed in the preview.
+pub const PULSE_DRIVEN_MODES: [u8; 4] = [2, 13, 14, 15];
+
+pub fn is_pulse_driven_mode(mode: u8) -> bool {
+    PULSE_DRIVEN_MODES.contains(&mode)
+}
+
+pub fn is_reactive_mode(mode: u8) -> bool {
+    is_pulse_driven_mode(mode) || mode == 3
+}
+
+fn speed_factor(speed: u8) -> f32 {
+    0.25 + speed.min(5) as f32 * 0.22
+}
+
+/// Signed motion phase for a mode. Directional modes reverse sign when the
+/// confirmed direction byte selects the opposite arrow; other modes always use
+/// `+1`.
+pub fn direction_sign(mode: u8, direction: u8) -> f32 {
+    match crate::protocol::direction_arrow(mode, direction) {
+        Some(crate::protocol::DirectionArrow::Left | crate::protocol::DirectionArrow::Up) => -1.0,
+        _ => 1.0,
+    }
+}
+
 /// Simulates the colour of a key at normalized physical position `(x, y)`
 /// (`0..=1`, left-to-right and top-to-bottom) for the selected effect at time
 /// `t` (seconds). `brightness`, `speed` and `direction` follow the protocol
 /// ranges `0..=5`, `0..=5`, `0..=3`; `mode` is the effect ID `0..=19`.
 ///
-/// Horizontal effects (including `mode = 1` static + `color_mode = 1`
-/// rainbow) flow along the `x` axis, i.e. column by column from left to
-/// right, matching the physical 75% layout used by the vendor preview.
+/// Strict colour modes:
+/// * `color_mode == 0` (single) always derives every key colour from `base`
+///   (only brightness/saturation shading, never a rainbow);
+/// * `color_mode == 1` (rgb) uses the multi-colour HSV palette;
+/// * `mode == 1` (static) never depends on `t` — rainbow columns are placed
+///   statically left-to-right.
+#[allow(clippy::too_many_arguments)]
+pub fn preview_color_xy_pulse(
+    mode: u8,
+    base: [u8; 3],
+    color_mode: u8,
+    brightness: u8,
+    speed: u8,
+    direction: u8,
+    t: f32,
+    x: f32,
+    y: f32,
+    key_index: usize,
+    total_keys: usize,
+    pulse: Option<PreviewPulse>,
+) -> [u8; 3] {
+    if mode == 0
+        || mode >= LIGHT_MODE_COUNT
+        || brightness == 0
+        || total_keys == 0
+        || (base == [0, 0, 0] && color_mode != 1)
+    {
+        return [0, 0, 0];
+    }
+    let x = x.clamp(0.0, 1.0);
+    let y = y.clamp(0.0, 1.0);
+    let single = color_mode != 1;
+    let intensity = brightness.min(5) as f32 / 5.0;
+
+    // Static: no `t` dependence at all (single and rainbow).
+    if mode == 1 {
+        let color = if single {
+            base
+        } else {
+            hsv(x * 300.0, 0.9, 1.0)
+        };
+        return scale(color, intensity);
+    }
+
+    let speed_factor = speed_factor(speed);
+    let sign = direction_sign(mode, direction);
+    let phase = t * speed_factor * sign;
+    let sin01 = |value: f32| (value.sin() * 0.5 + 0.5).clamp(0.0, 1.0);
+    let dx = x - 0.5;
+    let dy = y - 0.5;
+    let radius = (dx * dx + dy * dy).sqrt() * 2.0;
+
+    // Hue used only when color_mode == 1; single mode always falls back to base.
+    let mut hue = x * 300.0 - phase * 70.0;
+    let with_pulse = |panel: Option<PreviewPulse>, radius_scale: f32| -> Option<(f32, f32)> {
+        let pulse = panel?;
+        if pulse.age < 0.0 || pulse.age > 1.6 {
+            return None;
+        }
+        let odx = x - pulse.origin_x.clamp(0.0, 1.0);
+        let ody = y - pulse.origin_y.clamp(0.0, 1.0);
+        let dist = (odx * odx + ody * ody).sqrt() * radius_scale;
+        let env = (1.0 - pulse.age / 1.6).clamp(0.0, 1.0);
+        Some((dist, env))
+    };
+
+    let factor = match mode {
+        // SingleOn: only the pressed key (or nearest cluster) lights up.
+        2 => {
+            let Some((dist, env)) = with_pulse(pulse, 1.0) else {
+                return [0, 0, 0];
+            };
+            hue = dist * 600.0 + t * 90.0;
+            ((1.0 - dist / 0.18).clamp(0.0, 1.0) * env).max(0.0)
+        }
+        // SingleOff: all keys stay lit; the pressed key turns off briefly.
+        3 => {
+            if let Some((dist, env)) = with_pulse(pulse, 1.0) {
+                1.0 - (1.0 - dist / 0.18).clamp(0.0, 1.0) * env
+            } else {
+                1.0
+            }
+        }
+        // Glittering: sparse random flashes across the board.
+        4 => {
+            let cell = (t * speed_factor * 9.0) as u32;
+            let h = hash(key_index as u32 ^ cell.wrapping_mul(0x9e37_79b9));
+            hue = x * 300.0 + phase * 20.0 + (h % 360) as f32 * 0.05;
+            if h.is_multiple_of(5) {
+                1.0
+            } else {
+                0.16
+            }
+        }
+        // Falling: a wave travelling down the rows.
+        5 => {
+            let wave = 1.0 - (y * 3.0 - phase * 2.0).rem_euclid(1.0);
+            hue = x * 300.0 - phase * 70.0;
+            0.15 + wave * 0.85
+        }
+        // Colourful: always a moving rainbow in rgb mode; single uses base.
+        6 => {
+            hue = (x * 360.0 + y * 120.0 - phase * 80.0).rem_euclid(360.0);
+            1.0
+        }
+        // Breath: smooth global brightness breathing.
+        7 => {
+            hue = x * 300.0 + t * speed_factor * 50.0;
+            0.25 + 0.75 * sin01(t * speed_factor * 4.0)
+        }
+        // Spectrum: static-ish rainbow gradient sweeping across columns.
+        8 => {
+            hue = (x * 240.0 - phase * 90.0).rem_euclid(360.0);
+            1.0
+        }
+        // Outward: rings expanding from the board centre.
+        9 => {
+            let ring = sin01(radius * 6.0 - phase * 6.0);
+            hue = x * 300.0 - phase * 70.0;
+            0.2 + ring * 0.8
+        }
+        // Scrolling: vertical wave (▲/▼ direction, byte 0x02 / 0x03).
+        10 => {
+            let wave = sin01((y - phase * 0.5).rem_euclid(1.0) * std::f32::consts::TAU);
+            hue = (y * 300.0 - phase * 70.0).rem_euclid(360.0);
+            0.2 + wave * 0.8
+        }
+        // Rolling: horizontal bands (◀/▶ direction, byte 0x01 / 0x00).
+        11 => {
+            let wave = sin01(x * 9.0 - phase * 5.0);
+            hue = (x * 300.0 - phase * 70.0).rem_euclid(360.0);
+            0.2 + wave * 0.8
+        }
+        // Rotating: radial sweep around the keyboard centre.
+        12 => {
+            let angle = dy.atan2(dx) + phase * 3.0;
+            hue = angle.to_degrees().rem_euclid(360.0);
+            0.35 + (angle.cos() * 0.5 + 0.5) * 0.65
+        }
+        // Explode: ring expanding from the pressed key.
+        13 => {
+            let Some((dist, env)) = with_pulse(pulse, 2.0) else {
+                return [0, 0, 0];
+            };
+            let ring = pulse.map(|p| p.age).unwrap_or(0.0) * speed_factor * 0.9;
+            hue = (dist * 420.0 + t * 80.0).rem_euclid(360.0);
+            (1.0 - (dist - ring).abs() * 5.0).clamp(0.0, 1.0) * env
+        }
+        // Launch: a launch wave racing from the pressed key outward.
+        14 => {
+            let Some((dist, env)) = with_pulse(pulse, 2.0) else {
+                return [0, 0, 0];
+            };
+            let head = pulse.map(|p| p.age).unwrap_or(0.0) * speed_factor * 1.3;
+            hue = (dist * 320.0 + t * 160.0).rem_euclid(360.0);
+            (1.0 - (dist - head).abs() * 5.0).clamp(0.0, 1.0) * env
+        }
+        // Ripples: concentric rings repeating from the pressed key.
+        15 => {
+            let Some((dist, env)) = with_pulse(pulse, 2.0) else {
+                return [0, 0, 0];
+            };
+            let age = pulse.map(|p| p.age).unwrap_or(0.0);
+            hue = (dist * 400.0 + age * 120.0).rem_euclid(360.0);
+            (0.25 + 0.75 * sin01(dist * 18.0 - age * speed_factor * 10.0)) * env
+        }
+        // Flowing: horizontal flow wave (◀/▶ direction).
+        16 => {
+            let wave = sin01(x * 7.0 - phase * 4.0);
+            hue = (x * 300.0 - phase * 70.0).rem_euclid(360.0);
+            0.25 + 0.75 * wave
+        }
+        // Pulsating: global pulse.
+        17 => {
+            hue = (x * 300.0 + t * speed_factor * 40.0).rem_euclid(360.0);
+            0.2 + 0.8 * sin01(t * speed_factor * 5.0)
+        }
+        // Tilt: diagonal wave moving horizontally (◀/▶ direction).
+        18 => {
+            let coord = x + 0.35 * y;
+            let wave = sin01(coord * 5.0 - phase * 4.0);
+            hue = (coord * 300.0 - phase * 70.0).rem_euclid(360.0);
+            0.2 + 0.8 * wave
+        }
+        // Shuttle: bright band bouncing horizontally.
+        19 => {
+            let bounce = 1.0 - (phase.rem_euclid(2.0) - 1.0).abs();
+            hue = x * 300.0 - phase * 70.0;
+            (1.0 - (x - bounce).abs()).clamp(0.0, 1.0)
+        }
+        _ => 1.0,
+    };
+
+    let color = if single {
+        base
+    } else {
+        hsv(hue.rem_euclid(360.0), 0.9, 1.0)
+    };
+    scale(color, factor.clamp(0.0, 1.0) * intensity)
+}
+
+/// Wrapper without a reactive pulse.
 #[allow(clippy::too_many_arguments)]
 pub fn preview_color_xy(
     mode: u8,
@@ -142,125 +376,9 @@ pub fn preview_color_xy(
     key_index: usize,
     total_keys: usize,
 ) -> [u8; 3] {
-    if mode == 0
-        || mode >= LIGHT_MODE_COUNT
-        || brightness == 0
-        || total_keys == 0
-        || base == [0, 0, 0] && color_mode != 1
-    {
-        return [0, 0, 0];
-    }
-    let x = x.clamp(0.0, 1.0);
-    let y = y.clamp(0.0, 1.0);
-    let speed_factor = 0.25 + speed.min(5) as f32 * 0.22;
-    let dir = match direction {
-        1 => -1.0,
-        2 => 1.7,
-        3 => -1.7,
-        _ => 1.0,
-    };
-    let phase = t * speed_factor * dir;
-    let rainbow = color_mode == 1;
-    let hue_base = x * 300.0 - phase * 70.0;
-    let base = if rainbow {
-        hsv(hue_base, 0.9, 1.0)
-    } else {
-        base
-    };
-    let sin01 = |value: f32| (value.sin() * 0.5 + 0.5).clamp(0.0, 1.0);
-    let dx = x - 0.5;
-    let dy = y - 0.5;
-    let radius = (dx * dx + dy * dy).sqrt() * 2.0;
-
-    let color = match mode {
-        1 => base,
-        2 => {
-            let active = ((t * speed_factor * 3.0) as usize) % total_keys.max(1);
-            if active == key_index {
-                base
-            } else {
-                [0, 0, 0]
-            }
-        }
-        3 => {
-            let active = ((t * speed_factor * 3.0) as usize) % total_keys.max(1);
-            if active == key_index {
-                [0, 0, 0]
-            } else {
-                base
-            }
-        }
-        4 => {
-            let cell = (t * speed_factor * 9.0) as u32;
-            let h = hash(key_index as u32 ^ cell.wrapping_mul(0x9e37_79b9));
-            if h.is_multiple_of(5) {
-                scale(base, 1.0)
-            } else {
-                scale(base, 0.16)
-            }
-        }
-        5 => {
-            // Falling: a wave travelling down the rows.
-            let wave = 1.0 - (y * 3.0 - phase * 2.0).rem_euclid(1.0);
-            scale(base, 0.15 + wave * 0.85)
-        }
-        6 => {
-            let h = (x * 360.0 - phase * 80.0).rem_euclid(360.0);
-            hsv(h, 0.9, 1.0)
-        }
-        7 => scale(base, 0.25 + 0.75 * sin01(t * speed_factor * 4.0)),
-        8 => hsv((x * 240.0 - phase * 90.0).rem_euclid(360.0), 0.95, 1.0),
-        9 => {
-            // Outward: rings expanding from the centre of the board.
-            let ring = sin01(radius * 6.0 - phase * 6.0);
-            scale(base, 0.2 + ring * 0.8)
-        }
-        10 => {
-            // Scrolling: horizontal wave left -> right.
-            let wave = sin01((x - phase).rem_euclid(1.0) * std::f32::consts::TAU);
-            scale(base, 0.2 + wave * 0.8)
-        }
-        11 => {
-            // Rolling: vertical colour bands moving along the columns.
-            let wave = sin01(x * 9.0 - phase * 5.0);
-            scale(base, 0.2 + wave * 0.8)
-        }
-        12 => {
-            // Rotating: radial sweep around the keyboard centre.
-            let angle = dy.atan2(dx) + phase * 3.0;
-            scale(base, 0.35 + ((angle.cos() * 0.5 + 0.5) * 0.65))
-        }
-        13 => {
-            // Explode: a ring travelling outward from the centre.
-            let cell = (phase * 4.0).rem_euclid(1.0);
-            let distance = (radius - cell).abs();
-            scale(base, (1.0 - distance * 4.0).clamp(0.08, 1.0))
-        }
-        14 => {
-            // Launch: sweep moving left -> right.
-            let head = phase.rem_euclid(1.0);
-            let distance = (x - head).abs();
-            scale(base, (1.0 - distance * 4.0).clamp(0.08, 1.0))
-        }
-        15 => {
-            // Ripples: concentric rings animated radially.
-            scale(base, 0.25 + 0.75 * sin01(radius * 9.0 - phase * 7.0))
-        }
-        16 => scale(base, 0.25 + 0.75 * sin01(x * 7.0 - phase * 4.0)),
-        17 => scale(base, 0.2 + 0.8 * sin01(t * speed_factor * 5.0)),
-        18 => {
-            // Tilt: vertical brightness ramp top -> bottom.
-            scale(base, 0.2 + y * 0.8)
-        }
-        19 => {
-            // Shuttle: a bright band bouncing horizontally.
-            let bounce = 1.0 - (phase.rem_euclid(2.0) - 1.0).abs();
-            scale(base, 1.0 - (x - bounce).abs())
-        }
-        _ => base,
-    };
-    let intensity = brightness.min(5) as f32 / 5.0;
-    scale(color, intensity)
+    preview_color_xy_pulse(
+        mode, base, color_mode, brightness, speed, direction, t, x, y, key_index, total_keys, None,
+    )
 }
 
 /// Convenience wrapper using a flat key index (kept for callers without
@@ -340,31 +458,242 @@ mod tests {
     }
 
     #[test]
-    fn rainbow_static_flows_across_columns_left_to_right() {
-        let same_x_a = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.25, 0.1, 0, 80);
-        let same_x_b = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.25, 0.9, 40, 80);
-        assert_eq!(same_x_a, same_x_b, "columns must share one colour");
-        let other_column = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.75, 0.1, 10, 80);
-        assert_ne!(same_x_a, other_column, "different columns must differ");
+    fn static_mode_is_motionless_for_single_and_rainbow() {
+        for (color_mode, base) in [(0u8, [255u8, 128, 0]), (0u8, [0, 0, 0]), (1u8, [0, 0, 0])] {
+            for x in [0.05, 0.25, 0.5, 0.75, 0.95] {
+                for y in [0.1, 0.5, 0.9] {
+                    let a = preview_color_xy(1, base, color_mode, 5, 5, 0, 0.0, x, y, 0, 80);
+                    let b = preview_color_xy(1, base, color_mode, 5, 5, 0, 5.0, x, y, 0, 80);
+                    assert_eq!(a, b, "static mode must ignore time (mode {color_mode})");
+                }
+            }
+        }
+        // Static rainbow: identical columns, differing colours left -> right.
+        let left = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.2, 0.1, 0, 80);
+        let left_other_row = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.2, 0.9, 40, 80);
+        assert_eq!(left, left_other_row);
+        let right = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 0.0, 0.8, 0.1, 10, 80);
+        assert_ne!(left, right);
+        let left_t5 = preview_color_xy(1, [0, 0, 0], 1, 5, 3, 0, 5.0, 0.2, 0.1, 0, 80);
+        assert_eq!(left, left_t5);
+    }
 
-        // At t = 0.5 s the colour that was at x must have moved to a larger x
-        // (left -> right flow), with speed 5 => speed_factor 1.35.
-        let t = 0.5;
-        let speed_factor = 0.25 + 5.0 * 0.22;
-        let shift = phase_shift(t, speed_factor) / 300.0;
-        let x0 = 0.2;
-        let before = preview_color_xy(1, [0, 0, 0], 1, 5, 5, 0, 0.0, x0, 0.5, 0, 80);
-        let after = preview_color_xy(1, [0, 0, 0], 1, 5, 5, 0, t, x0 + shift, 0.5, 0, 80);
-        for channel in 0..3 {
-            assert!(
-                (before[channel] as i16 - after[channel] as i16).abs() <= 2,
-                "expected left-to-right shift: {before:?} vs {after:?}"
-            );
+    #[test]
+    fn single_color_mode_never_produces_rainbow() {
+        for mode in 1..LIGHT_MODE_COUNT {
+            for color_mode_base in [[255u8, 0, 0], [0, 255, 0], [0, 0, 255]] {
+                for t in [0.0, 0.37, 1.9] {
+                    for (x, y) in [(0.1, 0.2), (0.5, 0.5), (0.9, 0.8)] {
+                        let rgb = preview_color_xy_pulse(
+                            mode,
+                            color_mode_base,
+                            0,
+                            5,
+                            4,
+                            0,
+                            t,
+                            x,
+                            y,
+                            12,
+                            80,
+                            Some(PreviewPulse {
+                                origin_x: 0.5,
+                                origin_y: 0.5,
+                                age: 0.2,
+                            }),
+                        );
+                        // A single-colour effect can only scale the chosen colour:
+                        // channels that are zero in the base stay zero.
+                        for channel in 0..3 {
+                            if color_mode_base[channel] == 0 {
+                                assert_eq!(
+                                    rgb[channel], 0,
+                                    "mode {mode} produced rainbow channel {channel} in single mode"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    fn phase_shift(t: f32, speed_factor: f32) -> f32 {
-        t * speed_factor * 70.0
+    #[test]
+    fn direction_arrows_reverse_motion_in_supported_modes() {
+        let sample_mode = |mode: u8, direction: u8, t: f32| -> Vec<[u8; 3]> {
+            let mut samples = Vec::with_capacity(121);
+            for iy in 0..11 {
+                for ix in 0..11 {
+                    samples.push(preview_color_xy(
+                        mode,
+                        [255, 0, 0],
+                        0,
+                        5,
+                        4,
+                        direction,
+                        t,
+                        ix as f32 / 10.0,
+                        iy as f32 / 10.0,
+                        iy * 11 + ix,
+                        121,
+                    ));
+                }
+            }
+            samples
+        };
+        let brightness = |rgb: [u8; 3]| rgb.into_iter().map(u32::from).sum::<u32>();
+
+        // Vertical scrolling: up = 0x02 moves the wave upward, down = 0x03 downward.
+        let peak_y = |direction: u8, t: f32| {
+            let mut best = (0usize, 0u32);
+            for iy in 0..21 {
+                let y = iy as f32 / 20.0;
+                let value = brightness(preview_color_xy(
+                    10,
+                    [255, 0, 0],
+                    0,
+                    5,
+                    5,
+                    direction,
+                    t,
+                    0.4,
+                    y,
+                    0,
+                    80,
+                ));
+                if value > best.1 {
+                    best = (iy, value);
+                }
+            }
+            best.0 as i32
+        };
+        let down_start = peak_y(0x03, 0.0);
+        let down_later = peak_y(0x03, 0.25);
+        let up_start = peak_y(0x02, 0.0);
+        let up_later = peak_y(0x02, 0.25);
+        assert_ne!(down_start, down_later);
+        assert!(
+            down_later > down_start,
+            "down arrow must move wave to larger y"
+        );
+        assert!(up_later < up_start, "up arrow must move wave to smaller y");
+
+        // Horizontal directional modes: left = 0x01 moves toward smaller x,
+        // right = 0x00 toward larger x.
+        for mode in [11u8, 16, 18] {
+            let peak_x = |direction: u8, t: f32| {
+                let mut best = (0usize, 0u32);
+                for ix in 0..81 {
+                    let x = ix as f32 / 80.0;
+                    let value = brightness(preview_color_xy(
+                        mode,
+                        [255, 0, 0],
+                        0,
+                        5,
+                        5,
+                        direction,
+                        t,
+                        x,
+                        0.5,
+                        0,
+                        80,
+                    ));
+                    if value > best.1 {
+                        best = (ix, value);
+                    }
+                }
+                best.0 as i32
+            };
+            let right_start = peak_x(0x00, 0.0);
+            let right_later = peak_x(0x00, 0.08);
+            let left_start = peak_x(0x01, 0.0);
+            let left_later = peak_x(0x01, 0.08);
+            assert!(
+                right_later > right_start,
+                "mode {mode}: right arrow must move wave to larger x ({right_start} -> {right_later})"
+            );
+            assert!(
+                left_later < left_start,
+                "mode {mode}: left arrow must move wave to smaller x ({left_start} -> {left_later})"
+            );
+        }
+
+        // Every directional mode must produce a different frame for its two arrows.
+        for mode in crate::protocol::LIGHT_MODES_WITH_DIRECTION {
+            let (first, second) = if crate::protocol::light_mode_direction_is_vertical(mode) {
+                (0x02, 0x03)
+            } else {
+                (0x01, 0x00)
+            };
+            let one = sample_mode(mode, first, 0.4);
+            let two = sample_mode(mode, second, 0.4);
+            assert_ne!(one, two, "mode {mode}: direction must change the frame");
+        }
+        let rot_left = sample_mode(12, 0x01, 0.4);
+        let rot_right = sample_mode(12, 0x00, 0.4);
+        assert_ne!(rot_left, rot_right);
+    }
+
+    #[test]
+    fn reactive_modes_respond_to_key_press_pulse() {
+        let center = PreviewPulse {
+            origin_x: 0.5,
+            origin_y: 0.5,
+            age: 0.2,
+        };
+        let colors = |mode: u8, pulse: Option<PreviewPulse>| -> Vec<[u8; 3]> {
+            (0..9)
+                .flat_map(|iy| {
+                    (0..9).map(move |ix| {
+                        preview_color_xy_pulse(
+                            mode,
+                            [255, 0, 0],
+                            0,
+                            5,
+                            4,
+                            0,
+                            0.0,
+                            ix as f32 / 8.0,
+                            iy as f32 / 8.0,
+                            iy * 9 + ix,
+                            81,
+                            pulse,
+                        )
+                    })
+                })
+                .collect()
+        };
+        for mode in [2u8, 13, 14, 15] {
+            let idle = colors(mode, None);
+            assert!(
+                idle.iter().all(|rgb| *rgb == [0, 0, 0]),
+                "mode {mode} must be dark without a pulse"
+            );
+            let active = colors(mode, Some(center));
+            assert!(
+                active.iter().any(|rgb| *rgb != [0, 0, 0]),
+                "mode {mode} must light keys after a pulse"
+            );
+        }
+        // SingleOff is lit when idle and turns the pressed key darker.
+        let idle = colors(3, None);
+        assert!(idle.iter().any(|rgb| *rgb != [0, 0, 0]));
+        let pressed = preview_color_xy_pulse(
+            3,
+            [255, 0, 0],
+            0,
+            5,
+            4,
+            0,
+            0.0,
+            0.5,
+            0.5,
+            40,
+            81,
+            Some(center),
+        );
+        let idle_center = preview_color_xy(3, [255, 0, 0], 0, 5, 4, 0, 0.0, 0.5, 0.5, 40, 81);
+        assert!(pressed[0] < idle_center[0]);
     }
 
     #[test]
@@ -375,12 +704,13 @@ mod tests {
         let fall_next_row = preview_color_xy(5, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.1, 0.8, 40, 80);
         assert_ne!(fall_same_row_a, fall_next_row);
 
-        let scroll_same_col_a = preview_color_xy(10, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.4, 0.1, 0, 80);
-        let scroll_same_col_b =
-            preview_color_xy(10, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.4, 0.9, 60, 80);
-        assert_eq!(scroll_same_col_a, scroll_same_col_b);
-        let scroll_next_col = preview_color_xy(10, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.8, 0.1, 40, 80);
-        assert_ne!(scroll_same_col_a, scroll_next_col);
+        // Scrolling has ▲/▼ (vertical), so columns of the same row share colour.
+        let scroll_same_row_a = preview_color_xy(10, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.1, 0.4, 0, 80);
+        let scroll_same_row_b =
+            preview_color_xy(10, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.9, 0.4, 60, 80);
+        assert_eq!(scroll_same_row_a, scroll_same_row_b);
+        let scroll_next_row = preview_color_xy(10, [255, 0, 0], 0, 5, 3, 0, 0.3, 0.1, 0.8, 40, 80);
+        assert_ne!(scroll_same_row_a, scroll_next_row);
     }
 
     #[test]

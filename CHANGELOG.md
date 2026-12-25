@@ -5,6 +5,51 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-25
+
+### Added
+
+- Confirmed HID frames from the 2026-12-24 vendor captures wired into CLI and
+  GUI: TFT PNG/GIF upload (`0x72` + 4097-byte screen reports → `0x02`,
+  `ak820ctl tft-upload`), real-time per-key RGB table (`0x20` → 8×64 B →
+  `0x02`, 128 `[light_index, R, G, B]` records, `ak820ctl per-key`), Sleep
+  Time + Key Response Time transaction (`0x17` data frame, `ak820ctl
+  power-settings`) and the five Lighting Direction bytes (`payload[11]` for
+  scrolling, rolling, rotating, flowing, tilt).
+- Rebuilt **Ekranik TFT** tab as a 3-column editor modelled on the original
+  Windows app: LED preview with frame counter and Nowy/Importuj/Usuń, centre
+  canvas with Edycja/Podgląd, grid, frame timeline with thumbnails and per-frame
+  ms, text/font-size toolbar, add/duplicate/delete frame, brush/pencil, undo,
+  fill/clear, right-side 2D colour picker + hue strip + R/G/B + swatches and
+  Time Sync / Save GIF / Export GIF / Upload to keyboard actions.
+- Settings tab Sleep Time and Key Response dropdowns send the confirmed HID
+  transaction; PROTOCOL.md §3/§7.7–§7.10 document all new captures and README
+  documents the new CLI commands.
+
+### Changed
+
+- RGB preview: `01 — static` is motionless for both single colour and rainbow
+  (static rainbow columns left→right); `single` strictly uses the selected
+  colour while `rgb` uses the multi-colour palette; Lighting Direction arrows
+  (◀/▶ or ▲/▼) appear only for the five supporting modes and reverse motion;
+  reactive modes fire a pulse on key click with an automatic periodic demo
+  from the centre keys. Unit tests cover static motionlessness, single-colour
+  strictness and direction reversal.
+- All tabs and scrolling panels (including Settings and Diagnostics) use a
+  visible vertical ScrollArea so bottom controls are reachable at 1260×840.
+- Release notes in About are rendered as clean text (Markdown headings,
+  fences, `**` and inline links stripped).
+
+### Fixed
+
+- Closing the window with the `X` button now hides to the system tray when
+  `Chowaj do zasobnika po zamknięciu okna` is enabled (`ViewportCommand::
+  CancelClose`); tray left-click / Otwórz restores it, Ctrl+Q or tray Zakończ
+  exits fully.
+- Keys & Macros preview shows the `TFT` label once (no duplicate `TFT TFT`).
+- Sleep Time / Key Response controls in Settings are no longer clipped at
+  1260×840.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

@@ -66,7 +66,8 @@ fn draw_screen_tile(ui: &mut egui::Ui, width: f32, height: f32, render: &Keyboar
             ACCENT,
         );
     }
-    if rect.width() > square + 18.0 {
+    if !render.screen_text.is_empty() && render.screen_text != "TFT" && rect.width() > square + 18.0
+    {
         painter.text(
             egui::pos2(img_rect.max.x + 5.0, rect.center().y),
             egui::Align2::LEFT_CENTER,

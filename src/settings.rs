@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::lighting::RgbCorrection;
+use crate::protocol::{
+    KEY_RESPONSE_MAX, KEY_RESPONSE_MIN, SLEEP_OPTION_30_MIN, SLEEP_OPTION_5_MIN,
+};
 
 pub const APP_SETTINGS_FILE: &str = "app.json";
 
@@ -49,6 +52,10 @@ pub struct AppSettings {
     /// Menu language on the TFT screen (local setting pending HID capture).
     pub language: KeyboardLanguage,
     pub win_lock: bool,
+    /// Confirmed Sleep Time option byte (0=No sleep, 1=1 min, 2=5 min, 3=30 min).
+    pub sleep_time_option: u8,
+    /// Confirmed Key Response Time / debounce level (1..=5).
+    pub key_response_level: u8,
     pub sleep_timeout_min: u16,
     pub backlight_timeout_min: u16,
     pub polling_rate_hz: u16,
@@ -70,6 +77,8 @@ impl Default for AppSettings {
             autostart_sync_clock: true,
             language: KeyboardLanguage::English,
             win_lock: false,
+            sleep_time_option: SLEEP_OPTION_5_MIN,
+            key_response_level: KEY_RESPONSE_MIN,
             sleep_timeout_min: 300,
             backlight_timeout_min: 0,
             polling_rate_hz: 1000,
@@ -90,6 +99,10 @@ impl AppSettings {
 
     pub fn clamp_values(&mut self) {
         self.rgb_correction = self.rgb_correction.clamped();
+        self.sleep_time_option = self.sleep_time_option.min(SLEEP_OPTION_30_MIN);
+        self.key_response_level = self
+            .key_response_level
+            .clamp(KEY_RESPONSE_MIN, KEY_RESPONSE_MAX);
         self.polling_rate_hz = self.polling_rate_hz.clamp(125, 8000);
         self.sleep_timeout_min = self.sleep_timeout_min.min(1440);
         self.backlight_timeout_min = self.backlight_timeout_min.min(1440);

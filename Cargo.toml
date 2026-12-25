@@ -1,6 +1,6 @@
 [package]
 name = "ak820-linux"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "AK820-Linux — control Ajazz AK820 Pro backlight and TFT clock over USB HID"
 license = "GPL-3.0-or-later"
@@ -25,7 +25,6 @@ required-features = ["gui"]
 default = []
 gui = [
     "dep:eframe",
-    "dep:image",
     "dep:ksni",
     "dep:reqwest",
     "dep:semver",
@@ -40,7 +39,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
 eframe = { version = "0.38", optional = true, default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
-image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
 ksni = { version = "0.3", optional = true, default-features = false, features = ["blocking", "tokio"] }
 reqwest = { version = "0.13", optional = true, default-features = false, features = ["blocking", "json", "rustls"] }
 semver = { version = "1", optional = true }

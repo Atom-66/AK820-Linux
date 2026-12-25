@@ -12,8 +12,13 @@ protocol; those are out of scope here.
 
 Verified on a wired AK820 Pro (`0C45:8009`, control collection `0xFF13`,
 screen collection `0xFF68`): the TFT clock transaction and static lighting
-transaction take effect on hardware. TFT image upload and the alternate
-screen paths remain untested on hardware.
+transaction take effect on hardware. Captures from the original Windows
+application (`ak820_missing_frames.txt` and `ak820_direction_frames.txt`,
+2026-12-24) also confirm the TFT PNG/GIF upload transaction, the per-key RGB
+table encoding, Sleep Time / Key Response Time settings and the Lighting
+Direction bytes (sections §7.7–§7.10). Sending these new frames from
+AK820-Linux has not yet been exercised against physical hardware; dry-run and
+unit tests verify the wire bytes only.
 
 ## 1. Device identity
 
@@ -109,9 +114,9 @@ Observed opcodes:
 | `0x15` | Staged block header / data | Captured as `04 15` with `payload[8] = 0x08` before macro data blocks (§7.1). Older analysis labelled it per-key/custom lighting block; both share the opcode. |
 | `0x90 0x01` | Macro sub-header | First two payload bytes are `90 01` (payload `[0]=0x90`, `[1]=0x01`), followed by five zero 64-byte blocks and one data block in the captured macro transaction. |
 | `0x11` | Keymap table write | Captured as `04 11` with `payload[8] = 0x09`; followed by 8 × 64-byte data frames, `AA 55` tail, `0x02` commit and `0xF0` save (§7.2). Same shape observed for Caps→Esc remap. |
-| `0x17` | Settings write (Win lock etc.) | Captured as `04 17` with `payload[2] = 0x01`, `payload[8] = 0x01`; one settings data frame follows (§7.3). |
-| `0x20` | Real-time per-key loop begin | Captured as `04 20` with `payload[8] = 0x08`; followed by `0x01` table frames and `0x02` commit, repeated ~40 ms while a key is selected (§7.4). |
-| `0x01` | Real-time per-key table frame | Follows `0x20`; payload bytes `00 01 00 00 00 02 00 00 ...` observed, colour/index encoding not decoded. |
+| `0x17` | Settings write (Win lock, Sleep Time, Key Response) | Captured with `payload[2] = 0x01`, `payload[8] = 0x01`; one 64-byte data frame follows (§7.3 Win lock, §7.7 Sleep/Key Response). |
+| `0x20` | Real-time per-key loop begin | Captured as `04 20` with `payload[8] = 0x08` (8 following 64-byte table blocks); followed by `04 02` commit, repeated ~40 ms while a key is selected (§7.9). |
+| `0x72` | Screen/TFT image upload begin | Captured as `04 72` with `payload[2]` = 1-based slot and `payload[8..10]` = little-endian 4096-byte chunk count (`09` for PNG, `11` for GIF); followed by 4097-byte output reports and `04 02` (§7.8). |
 | `0xF5` | Screen upload begin (alternate) | `payload[8]` = 3 or 9 depending on display mode; not required for `0x72`. |
 | `0x23`, `0x27` | Keymap upload (alternate) | Observed opcodes only; payload layout not captured. |
 
@@ -167,6 +172,28 @@ Effect IDs (`mode`):
 `ak820ctl rgb <hex>` (AK820-Linux CLI) uses `mode = 1` (static), `color_mode = 0`, the given
 RGB value, brightness `5`, speed `3`, direction `0` by default.
 
+### Lighting Direction (`payload[11]`)
+
+Only five of the 20 modes expose the vendor "Lighting Direction" control
+(`RGB_DIRECTIONS.md` capture, 2026-12-24). Other modes ignore offset 11.
+
+| Mode | Name | Arrows | Direction byte values |
+|------|------|--------|-----------------------|
+| 10 | scrolling | ▲ / ▼ (vertical) | up = `0x02`, down = `0x03` |
+| 11 | rolling | ◀ / ▶ (horizontal) | left = `0x01`, right = `0x00` |
+| 12 | rotating | ◀ / ▶ (horizontal) | left = `0x01`, right = `0x00` |
+| 16 | flowing | ◀ / ▶ (horizontal) | left = `0x01`, right = `0x00` |
+| 18 | tilt | ◀ / ▶ (horizontal) | left = `0x01`, right = `0x00` |
+
+The byte is the same lighting payload offset 11 for every mode; `scrolling`
+uses the 2/3 pair and the horizontal modes use the 1/0 pair. After selecting a
+mode the vendor application re-sends its last persisted direction value. The
+`color_mode` field (`payload[8]`) is the vendor "Colorful" toggle: `0` = single
+user colour, `1` = multi-colour/rainbow. The vendor `06 colourful` keeps a
+multi-colour pattern even when Colorful is unchecked; in the AK820-Linux
+preview `single` strictly derives every effect from the selected colour
+(brightness shading only), while `rgb` uses the multi-colour palette.
+
 ## 4. TFT clock (date and time)
 
 ### Sequence
@@ -208,24 +235,40 @@ Screen geometry and limits come from `rgb-keyboard.xml`:
 `width = 128`, `height = 128`, `gif_headlength = 256`, `gif_maxframes = 140`,
 `gif_count = 1`.
 
-### Sequence
+### Sequence (confirmed wire capture, 2026-12-24)
+
+Captured from the vendor application (`ak820_missing_frames.txt`):
+PNG upload to slot 2 (`22:28:17.953–19.637`) and GIF upload to slot 3
+(`22:29:52.587–55.484`):
 
 ```
 1. 0x04 0x18             begin
 2. 0x04 0x72             screen upload begin
      payload[2]    = slot (1-based, 1..gif_count)
-     payload[8..10]= little-endian chunk count
+     payload[8..10]= little-endian 4096-byte chunk count
 3. N × 4097-byte output report on the screen collection (usage page 0xFF68):
      byte 0       = report ID 0x00
-     bytes 1..4096= 4096-byte chunk
-4. 0x04 0x02             commit
+     bytes 1..4096= 4096-byte chunk of the padded upload blob
+4. 0x04 0x02             commit (no 0xF0 save)
 ```
 
-Chunks are written as output reports, not feature reports. In the Windows
-application the pixel transfer uses
-`DeviceIoControl(handle, 0x000B0192, buffer, 4097, ...)`; on Linux the
-equivalent is writing the 4097-byte buffer to the `0xFF68` collection's
-hidraw node.
+Captured frames:
+
+* PNG (slot 2, 9 chunks): `04 18` → `04 72 02 ... 09 00` → 9 × 4097 B
+  (`report ID 00` + 4096 B) → `04 02`. First output report starts
+  `00 01 19 ff ff ...` (1 frame, delay byte `0x19` = 25 units = 50 ms).
+* GIF (slot 3, 17 chunks): `04 18` → `04 72 03 ... 11 00` → 17 × 4097 B →
+  `04 02`. First output report starts `00 02 64 64 ff ...` (2 frames,
+  delays `0x64` = 100 units = 200 ms each).
+* Measured chunk write gaps: 145–152 ms; command gaps ~75 ms. The commit was
+  sent ~260 ms after the last chunk.
+
+Chunks are written as raw 4097-byte output reports to the screen collection
+hidraw node, not feature reports. In the Windows application the pixel
+transfer uses `DeviceIoControl`/`WriteFile` on the handle whose
+`usage_page=0xFF68` collection accepts 4097-byte reports; on Linux write the
+4097-byte buffer (`[0x00] + chunk`) to the `0xFF68` hidraw node
+(`ak820ctl tft-upload` / `TftDocument` upload in the GUI).
 
 ### Upload blob layout
 
@@ -331,20 +374,35 @@ The ON/OFF value is in the data frame `payload[4]`; bytes after offset 9
 `protocol::win_lock_sequence(enabled)`. Verify the full frame on hardware
 before relying on it beyond the captured prefix.
 
-### 7.4 Real-time (per-key) lighting loop
+### 7.4 Real-time (per-key) lighting loop — decoded 2026-12-24
 
 While a key is selected in Real-time Lighting, the application repeats a
-loop roughly every 40 ms:
+loop roughly every 40 ms (`ak820_missing_frames.txt`, `22:30:17–22:37:12`):
 
 ```
-04 20   payload[8] = 0x08
-04 01   table frame(s); observed payload prefix: 00 01 00 00 00 02 00 00 ...
+04 20   payload[8] = 0x08   (eight 64-byte data blocks follow)
+8 × 64-byte table blocks    (total 512 bytes = 128 × 4-byte records)
 04 02   commit
 ```
 
-Exact per-key colours/index encoding were not decoded; `PROTOCOL.md` only
-records the observed loop envelope. Per-key colours remain local in the GUI
-until that payload is decoded.
+There is **no `04 01` opcode**: the earlier `00 01 00 00 ...` observation was
+the first record of the 512-byte table. Each 4-byte little-endian record is:
+
+```
+byte 0  light_index  (vendor rgb-keyboard.xml light_index, 1..121; 0 = empty slot)
+byte 1  R            (0..254; captured #FF0000 stored as 0xFE)
+byte 2  G            (0..254; captured #00FF00 stored as 0xFE)
+byte 3  B            (0..254; captured #0000FF stored as 0xFE)
+```
+
+The table order is the captured LED-slot order (the 81 keys occupy the first
+81 records; the remaining 47 records are zero). `Esc` is light_index `01`
+(record 0), key `A` is light_index `0x38` (record 45 at byte offset 180).
+The idle table has all colour bytes zero; setting Esc to red changes record 0
+to `01 fe 00 00`, green to `01 00 fe 00`, blue to `01 00 00 fe`. Full layout
+and exact per-key builders live in `protocol::PER_KEY_LAYOUT` /
+`protocol::per_key_table` / `protocol::per_key_rgb_sequence`; the CLI exposes
+`ak820ctl per-key KEY=RRGGBB ...` and the GUI sends the profile's per-key map.
 
 ### 7.5 Confirmed re-captures of §3 and §4
 
@@ -364,17 +422,71 @@ until that payload is decoded.
   retries at 21:19 and 21:20). It changes only the application UI; the TFT
   editor in this version has no language, clock-style or menu-style settings.
 * **Polling rate:** no such option exists in this application version.
-* **Sleep Time / Key Response Time (debounce):** options exist in the UI
-  (Sleep Time: No Sleep / 1 / 5 / 30 min; Key Response Time 1–5 levels) but
-  their frames were not captured.
-* **TFT image/GIF upload:** the image was loaded into the editor (1 frame,
-  50 ms) but `Upload to keyboard` was not clicked, so the §5 transfer path
-  is still unverified on the wire.
 
-Legacy per-key/custom lighting notes: `0x19`/`0x15` are now known to be the
-macro/profile block transaction above; per-key lighting uses the real-time
-`0x20`/`0x01`/`0x02` loop (§7.4) or the older staged-block flow with
-`0x02`/`0xF0`.
+TFT PNG/GIF upload, Sleep Time and Key Response Time **were** captured later
+in `ak820_missing_frames.txt` (2026-12-24) — see §7.7–§7.9.
+
+### 7.7 Sleep Time and Key Response Time (`Skip/System Settings`, captured 22:37:28–22:37:56)
+
+4-frame transaction for both dropdowns:
+
+```
+04 18
+04 17   payload[2] = 0x01, payload[8] = 0x01
+data    00 01 00 00 00 00 <sleep> 00 <key_response> 00 ... AA 55
+04 02
+```
+
+The data frame always carries the full pair:
+
+| Payload offset | Field | Captured values |
+|----------------|-------|-----------------|
+| 1 | marker | `0x01` |
+| 6 | Sleep Time option | `1` = 1 min (`22:37:28.881`), `2` = 5 min (`22:37:31.800`) |
+| 8 | Key Response Time / debounce level | `1`..=`5` (captured `2` at `22:37:53.415`, back to `1` at `22:37:55.938`) |
+| 62..64 | tail magic | `AA 55` |
+
+The vendor UI lists Sleep Time as No Sleep / 1 / 5 / 30 min; only option bytes
+`1` and `2` were observed in the capture. Implemented as
+`protocol::power_settings_sequence(sleep_option, key_response_level)` —
+`ak820ctl power-settings --sleep 1|5 --key-response 1..5` and the Settings
+tab's "Wyślij Sleep + Key Response" button.
+
+### 7.8 TFT PNG/GIF upload (`Upload to keyboard`, captured 22:28:17 and 22:29:52)
+
+Exact transaction captured from the vendor application:
+
+* PNG (slot 2): `04 18` → `04 72 02 00 00 00 00 00 09 00 ...` → 9 output
+  reports of 4097 B → `04 02`. First report starts `00 01 19 ff ff ...`.
+* GIF (slot 3, two 200 ms frames): `04 18` → `04 72 03 ... 11 00 ...` → 17
+  output reports → `04 02`. First report starts `00 02 64 64 ff ff ...`.
+* No `0xF0` save and no `04 28`/`04 F5` in these uploads. Background `04 F5`
+  (`payload[8]=9`)→`04 02` pairs appeared every ~100 ms during live RGB
+  previews; they are not part of the upload transaction.
+
+The 4097-byte buffer is a leading report ID `0x00` plus the next 4096-byte
+chunk of the padded blob described above. Implemented via
+`protocol::screen_upload_preamble` / `screen_upload_chunks` /
+`screen_upload_commit`, `ak820ctl tft-upload <path> --slot N` and the GUI
+"Wyślij do klawiatury (Upload to keyboard)" button (writes chunks to the
+`0xFF68` screen collection node).
+
+### 7.9 Per-key RGB (`Real-time Lighting`, captured 22:30:17–22:37:12)
+
+The table encoding is documented in §7.4: `04 20` (`payload[8]=8`), eight
+64-byte blocks (128 × `[light_index, R, G, B]`), `04 02`, looped every ~40 ms.
+Index values come from the vendor `layouts/rgb-keyboard.xml` `light_index`
+field; GUI key ids map to them through `protocol::gui_key_light_index`.
+
+### 7.10 Lighting Direction capture (`ak820_direction_frames.txt`, 22:56–23:00)
+
+The five directional modes and their direction bytes are documented in §3
+under "Lighting Direction". Each click on the left/right (or up/down) arrow
+sent a full lighting transaction (`04 18` → `04 13` → payload with offset 11
+changed → `04 02` → `04 F0`). Observed values: scrolling ▲=`0x02` / ▼=`0x03`;
+rolling, rotating, flowing, tilt ◀=`0x01` / ▶=`0x00`. Clicking an already
+active arrow re-sent the same value; non-directional modes do not expose the
+control.
 
 ## 8. Pending HID frames (capture list)
 
@@ -384,15 +496,15 @@ them with Wireshark/usbmon from the vendor application before sending:
 
 | Feature | Status / known hint | Missing details |
 |---------|--------------------|-----------------|
-| TFT image/GIF upload | `0x72` + 4097-byte output reports on `0xFF68` (§5); **not captured** (upload button never pressed) | confirm on hardware, chunk/commit timing and chunk ordering across 4097-byte writes |
 | Arbitrary key remap upload (Base/Fn) | `0x11` shape confirmed for assigning macro to F6 and Caps→Esc (§7.2); `0x23`, `0x27` only observed | per-key byte encoding, layer flag, save sequence for arbitrary keys |
 | Arbitrary macro storage | exact F6 down/up template confirmed (§7.1) | encoding for other keys/delays/playback modes and slot addressing |
-| Per-key RGB colours | real-time loop envelope `0x20`/`0x01`/`0x02` observed (§7.4) | per-key colour/index payload encoding |
-| TFT menu language | **no HID frame** — app-UI-only language switch confirmed 0 traffic (§7.6) | not a device feature in Beta 1.0.0.5 |
 | Win lock | confirmed prefix `0x18`/`0x17`/data/`0x02` (§7.3) | verify full data frame bytes after offset 9 on hardware |
-| Sleep/backlight timeouts, debounce, polling rate | UI options exist; no captured frames; polling rate absent in app (§7.6) | query/response and write payloads |
-| TFT clock style / menu selection | **no UI option** in Beta 1.0.0.5 (§7.6) | not implemented as HID feature |
+| Sleep Time 0/30 min, Key Response 3–5 | same `0x17` data frame fields (`payload[6]` / `payload[8]`, §7.7) | captured values were 1/5 min and 1/2 levels; verify remaining values on hardware |
+| TFT menu language / clock style | **no HID frame** — app-UI-only language switch confirmed 0 traffic (§7.6) | not a device feature in Beta 1.0.0.5 |
 
-All unknown frame bytes are intentionally not guessed; the GUI stores those
-settings locally in `~/.config/ak820-linux/app.json` or profile JSON until
-confirmed.
+All unconfirmed frame bytes are intentionally not guessed; the GUI stores
+those settings locally in `~/.config/ak820-linux/app.json` or profile JSON.
+Confirmed frames implemented in AK820-Linux (TFT upload, per-key RGB,
+Sleep/Key Response, Lighting Direction) are available through both the CLI
+and GUI; sending them to physical hardware still needs validation on the
+user's keyboard.

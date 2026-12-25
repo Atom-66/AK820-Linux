@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.5.0
+Version:        0.5.1
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,9 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.5.1-1
+- New TFT editor/upload, per-key RGB, Sleep/Key Response and Lighting Direction; tray/UI fixes
+
 * Thu Dec 24 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.5.0-1
 - Confirmed macro/keymap/Win lock HID templates, 75% layout and RGB preview axes
 

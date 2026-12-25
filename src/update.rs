@@ -76,6 +76,83 @@ impl ReleaseInfo {
     }
 }
 
+/// Renders GitHub release Markdown as clean plain text for the About tab:
+/// heading/code-fence markers are removed, bullets become `•`, inline
+/// `**bold**`, backticks and links are reduced to readable text.
+pub fn plain_release_notes(markdown: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_code_fence = false;
+    for raw_line in markdown.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with("```") {
+            in_code_fence = !in_code_fence;
+            continue;
+        }
+        if in_code_fence {
+            if !trimmed.is_empty() {
+                out.push(format!("  {trimmed}"));
+            }
+            continue;
+        }
+        let mut line = trimmed.trim_start_matches('#').trim().to_owned();
+        if let Some(rest) = line.strip_prefix('>') {
+            line = rest.trim_start_matches('>').trim().to_owned();
+        }
+        if let Some(rest) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("+ "))
+        {
+            line = format!("• {}", rest.trim());
+        }
+        // Images: ![alt](url) -> alt
+        while let Some(start) = line.find("![") {
+            let Some(mid) = line[start + 2..].find("](") else {
+                break;
+            };
+            let Some(end_rel) = line[start + 2 + mid + 2..].find(')') else {
+                break;
+            };
+            let alt = line[start + 2..start + 2 + mid].to_owned();
+            let end = start + 2 + mid + 2 + end_rel + 1;
+            line.replace_range(start..end, &alt);
+        }
+        // Links: [text](url) -> text (url)
+        while let Some(start) = line.find('[') {
+            let Some(mid) = line[start + 1..].find("](") else {
+                break;
+            };
+            let Some(end_rel) = line[start + 1 + mid + 2..].find(')') else {
+                break;
+            };
+            let label = line[start + 1..start + 1 + mid].to_owned();
+            let url = line[start + 1 + mid + 2..start + 1 + mid + 2 + end_rel].to_owned();
+            let replacement = if label == url {
+                label
+            } else {
+                format!("{label} ({url})")
+            };
+            let end = start + 1 + mid + 2 + end_rel + 1;
+            line.replace_range(start..end, &replacement);
+        }
+        line = line
+            .replace("**", "")
+            .replace("__", "")
+            .replace(['`', '*'], "");
+        if line.trim().is_empty() {
+            if out.last().is_some_and(|last| !last.is_empty()) {
+                out.push(String::new());
+            }
+        } else {
+            out.push(line.trim_end().to_owned());
+        }
+    }
+    while out.last().is_some_and(|line| line.is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallMethod {
     AppImage(PathBuf),
@@ -1046,5 +1123,21 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"new");
         assert_eq!(fs::read(dir.join("ak820-linux.bak")).unwrap(), b"old");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plain_release_notes_strips_markdown_markers() {
+        let markdown = "## Nowości\n\n- **Auto** tray `X`\n- [Strona](https://ak820.atomicmc.pl)\n\n```sh\ncargo test --features gui\n```\n\n# Nagłówek\n> cytat\n";
+        let plain = plain_release_notes(markdown);
+        assert!(!plain.contains("##"));
+        assert!(!plain.contains("```"));
+        assert!(!plain.contains("**"));
+        assert!(!plain.contains('`'));
+        assert!(plain.contains("Nowości"));
+        assert!(plain.contains("• Auto tray X"));
+        assert!(plain.contains("Strona (https://ak820.atomicmc.pl)"));
+        assert!(plain.contains("cargo test --features gui"));
+        assert!(!plain.contains("> cytat"));
+        assert!(plain.contains("cytat"));
     }
 }

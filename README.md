@@ -35,6 +35,12 @@ keyboard's vendor HID feature reports and provides:
     (`F6 down 26 ms + F6 up 0 ms`, Repeat=1; 11 frames),
   * `keymap-send` — send the captured keymap table write template
     (assign macro to F6; 13 frames including `0xF0`),
+  * `power-settings --sleep 1|5 --key-response 1..5` — send the captured
+    Sleep Time + Key Response Time transaction (4 frames),
+  * `per-key KEY=RRGGBB ...` — send the captured real-time per-key RGB table
+    (`0x20` → 8×64 B → `0x02`, 128 records),
+  * `tft-upload <png|gif> --slot N` — upload a PNG/GIF to the TFT screen
+    (`0x72` → 4097-byte screen reports → `0x02`),
   * `apply` — apply the saved profile (`~/.config/ak820-linux/config.toml`),
     falling back to time sync only when no profile exists,
   * `--dry-run` — print the raw 65-byte hex frames without touching the device.
@@ -203,7 +209,7 @@ direction = 0             # 0..=3
 
 [tft]
 slot = 1                  # 1..=140
-last_image = ""           # remembered GUI image/GIF path (upload pending)
+last_image = ""           # remembered GUI image/GIF path
 
 [keymaps]
 # CapsLock = "Esc"        # local mapping unless the confirmed F6 template is sent
@@ -233,6 +239,9 @@ ak820ctl --dry-run rgb 00ff80 --brightness 4 --speed 2
 ak820ctl --dry-run win-lock on
 ak820ctl --dry-run macro-send
 ak820ctl --dry-run keymap-send
+ak820ctl --dry-run power-settings --sleep 5 --key-response 2
+ak820ctl --dry-run per-key esc=#ff0000 a=#00ff00
+ak820ctl --dry-run tft-upload image.gif --slot 3
 ak820ctl --dry-run apply
 ```
 
@@ -245,6 +254,9 @@ ak820ctl rgb '#ff8000'
 ak820ctl win-lock on
 ak820ctl macro-send
 ak820ctl keymap-send
+ak820ctl power-settings --sleep 5 --key-response 2
+ak820ctl per-key esc=#ff0000 a=#00ff00
+ak820ctl tft-upload image.gif --slot 3
 ak820ctl apply
 ```
 
@@ -300,19 +312,26 @@ sidebar switches between seven tabs:
   `PgDn`; TFT tile lower-right below `PgDn`, right of `↑`), reacting to effect
   (all 20 modes), colour picker/HEX, colour mode, brightness, speed and
   direction, with optional R/G/B white-balance gain and gamma correction (raw
-  vs corrected switch). Preview axes come from key geometry: static + rainbow
-  flows across columns left→right, falling uses rows, scrolling/rolling use
-  columns, outward/ripples use radial distance. Per-key painting on the preview
-  is stored locally under the "Wymaga potwierdzenia ramki HID" badge (the
-  `0x20`/`0x01`/`0x02` loop envelope was captured but colour payload is not
-  decoded),
-* **Ekranik TFT** — 1:1 128×128 preview of an image or animated GIF (nearest
-  neighbour zoom 1x–4x), Play/Pause with frame counter, Fit/Crop/Stretch,
-  FPS/speed, brightness, contrast and frame limit; shows estimated RGB565
-  upload blob size vs the 140-frame/256-byte header limits from `PROTOCOL.md`
-  §5. **Wgraj na ekranik** stays disabled because the captured vendor session
-  never pressed `Upload to keyboard`; clock slot sync and local clock style
-  selection are available now,
+  vs corrected switch). Preview axes come from key geometry: static is
+  motionless for both single colour and rainbow (rainbow columns left→right),
+  single strictly uses only the selected colour, rainbow uses the multi-colour
+  palette; falling uses rows, scrolling/rolling use columns, outward/ripples
+  use radial distance. Lighting Direction arrows (◀/▶ or ▲/▼) appear only for
+  the five captured modes (scrolling, rolling, rotating, flowing, tilt) and
+  reverse the motion. Reactive modes (`singleon`, `explode`, `launch`, `ripples`)
+  fire a pulse when a key is clicked on the preview or run a periodic demo
+  from the centre `G`/`H` keys. Per-key painting on the preview sends the
+  captured `0x20` → 8×64 B → `0x02` table (HID confirmed badge),
+* **Ekranik TFT** — 3-column editor modelled on the original Windows
+  application: left LED preview with frame counter and `Nowy` / `Importuj` /
+  `Usuń`; centre large canvas with `Edycja` / `Podgląd`, grid toggle, frame
+  timeline with thumbnails and per-frame ms, text + font-size + `Tekst +`,
+  `+ Klatka`, `Duplikuj`, brush/pencil, undo, fill, clear and delete-frame;
+  right colour picker (2D saturation/value square, hue strip, R/G/B fields,
+  quick swatches) plus `Synchronizuj czas`, `Zapisz GIF`, `Eksportuj GIF` and
+  enabled `Wyślij do klawiatury (Upload to keyboard)` using the captured `0x72`
+  + 4097-byte screen reports transaction. Image options (Fit/Crop/Stretch,
+  FPS, brightness, contrast, frame limit) live in a collapsible section,
 * **Klawisze & Makra** — interactive 75% layout (TFT lower-right, Knob top
   right) with Base/Fn layers; assign a key, Ctrl/Shift/Alt/Super combination,
   media key, mouse button, disabled action or macro; manage macros
@@ -325,15 +344,16 @@ sidebar switches between seven tabs:
   (`~/.config/autostart/ak820-linux.desktop`, optional `--minimized`),
   close-to-tray, automatic TFT clock sync on app startup, hardware settings:
   Win lock sends the captured `0x18`/`0x17`/`0x02` transaction immediately;
-  application UI language English/中文 (confirmed zero HID traffic),
-  sleep/backlight timeouts, polling rate (absent in the Ajazz app) and
-  debounce stay local labelled "lokalnie — brak ramki"; single Dry-run toggle
-  and TOML preview,
+  Sleep Time and Key Response Time send the captured `0x18`/`0x17`/data/`0x02`
+  pair; application UI language English/中文 (confirmed zero HID traffic),
+  backlight timeout and polling rate (absent in the Ajazz app) stay local
+  labelled "lokalnie — brak ramki"; single Dry-run toggle and TOML preview,
 * **Diagnostyka** — HID interface table `/dev/hidraw*` with standard radio
   selection, raw `systemd --user` timer/service status, enable/disable timer
   and dry-run frame dump,
 * **O aplikacji / Aktualizacje** — version/about and GitHub Releases updates:
-  optional background check, "Sprawdź teraz", changelog, detected install
+  optional background check, "Sprawdź teraz", release changelog rendered as
+  clean text (Markdown `#`, fences, `**` and links stripped), detected install
   method, **Aktualizuj** (SHA-256 + Ed25519 `SHA256SUMS.sig` verification,
   native package via `pkexec` / atomic binary or AppImage replacement / local
   verified fallback) and restart prompt.
@@ -353,22 +373,22 @@ command.
 
 `PROTOCOL.md` §7 documents the frames confirmed from the vendor application
 (Beta 1.0.0.5) on a wired `0C45:8009`: macro write (`0x19`/`0x15`), keymap
-table write (`0x11`), Win lock (`0x17`) and the real-time per-key loop
-envelope (`0x20`/`0x01`/`0x02`), plus measured 37–105 ms report gaps and the
-`GET_FEATURE` ACK (`payload[3] = 0x01`). The following still do not send
-guessed bytes and stay marked **Wymaga potwierdzenia ramki HID** (or local
-only):
+table write (`0x11`), Win lock (`0x17`), per-key RGB table (`0x20` → 8×64 B →
+`0x02`, §7.4/§7.9), TFT PNG/GIF upload (`0x72` + 4097-byte output reports on
+`0xFF68`, §7.8), Sleep Time / Key Response Time (`0x17` data frame, §7.7) and
+the five Lighting Direction bytes (§3/§7.10), plus measured report gaps and
+the `GET_FEATURE` ACK (`payload[3] = 0x01`). These confirmed frames are wired
+in both CLI and GUI; hardware transmission of the newer ones still needs
+validation on a physical keyboard. The following stay marked **Wymaga
+potwierdzenia ramki HID** (or local only):
 
-* TFT image/GIF upload path (`0x72` + 4097-byte output reports on `0xFF68`,
-  `PROTOCOL.md` §5) — the capture loaded an image into the editor but never
-  pressed Upload to keyboard; verify on hardware before enabling
-  **Wgraj na ekranik**,
 * arbitrary key remapping beyond the captured keymap table shape and F6
   assignment (`0x11`, `0x23`, `0x27`), including Base/Fn layer encoding,
 * arbitrary macro storage beyond the captured F6 down/up template,
-* per-key RGB colour/index payload of the `0x20`/`0x01` loop (§7.4),
-* device settings: sleep/backlight timeouts, debounce (frames not captured;
-  polling rate does not exist in the vendor application),
+* Sleep Time options `No Sleep` and `30 min` / Key Response levels `3`–`5`
+  share the captured `0x17` data fields but were not individually observed,
+* backlight timeout (no captured frame; polling rate does not exist in the
+  vendor application),
 * TFT menu language (confirmed application-UI-only, zero HID traffic) and
   TFT clock style/menu selection (not present in Beta 1.0.0.5).
 
@@ -385,8 +405,9 @@ before wiring them up.
   it the keyboard accepts the write but ignores the command. The captured
   read-back echoes the buffer with ACK `payload[3] = 0x01`.
 * The clock payload uses local time; weekday is `0 = Sunday`.
-* TFT image upload format is described in `PROTOCOL.md` §5; the GUI previews
-  and validates the blob size but does not send it yet.
+* TFT image upload format is described in `PROTOCOL.md` §5/§7.8; the GUI and
+  CLI build and send the 4097-byte screen reports, verify the first frames with
+  `--dry-run` before sending to hardware.
 * Keymap and macro upload opcodes are not documented in `PROTOCOL.md`; edits
   are profile-only until verified.
 * The GUI bundles a tiny Noto Sans SC subset

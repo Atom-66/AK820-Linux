@@ -1,8 +1,9 @@
 //! Tab bodies for the AK820-Linux GUI.
 
 use std::collections::BTreeMap;
+use std::time::Instant;
 
-use eframe::egui::{self, Color32, RichText, Stroke};
+use eframe::egui::{self, Color32, RichText};
 
 use crate::autostart;
 use crate::device;
@@ -13,7 +14,6 @@ use crate::model::{
 };
 use crate::protocol::{self, DateTime, LIGHT_MODES};
 use crate::settings::KeyboardLanguage;
-use crate::tft;
 use crate::update::InstallOutcome;
 
 use super::keyboard::{self, KeyboardRender};
@@ -42,13 +42,13 @@ fn truncate(text: &str, max: usize) -> String {
 }
 
 impl GuiApp {
-    fn tab_heading(&self, ui: &mut egui::Ui, title: &str, subtitle: &str) {
+    pub(super) fn tab_heading(&self, ui: &mut egui::Ui, title: &str, subtitle: &str) {
         ui.label(RichText::new(title).size(22.0).strong().color(TEXT));
         muted_label(ui, subtitle);
         ui.add_space(10.0);
     }
 
-    fn show_dump(&self, ui: &mut egui::Ui) {
+    pub(super) fn show_dump(&self, ui: &mut egui::Ui) {
         if let Some(dump) = &self.last_dump {
             ui.add_space(6.0);
             ui.collapsing("Ramki (dry-run)", |ui| {
@@ -256,7 +256,7 @@ impl GuiApp {
         self.tab_heading(
             ui,
             "Podświetlenie",
-            "Podgląd na żywo (przed wysłaniem) — efekty, kolor, jasność, korekcja kanałów i per-key RGB.",
+            "Podgląd na żywo — efekty, kolor, jasność, kierunek (Lighting Direction) i per-key RGB.",
         );
         let ctx = ui.ctx().clone();
         let config = &self.profile.config;
@@ -270,6 +270,28 @@ impl GuiApp {
         let ids = model::all_key_ids();
         let total = ids.len();
         let positions = model::key_positions();
+        let reactive = lighting::is_reactive_mode(mode);
+        let pulse = if reactive {
+            let restart = match self.preview_pulse_started {
+                None => true,
+                Some(started) => started.elapsed().as_secs_f32() > 1.6,
+            };
+            if restart {
+                self.preview_pulse_started = Some(Instant::now());
+            }
+            let age = self
+                .preview_pulse_started
+                .map(|started| started.elapsed().as_secs_f32())
+                .unwrap_or(0.0);
+            Some(lighting::PreviewPulse {
+                origin_x: self.preview_pulse_origin.0,
+                origin_y: self.preview_pulse_origin.1,
+                age,
+            })
+        } else {
+            self.preview_pulse_started = None;
+            None
+        };
         let mut colors = BTreeMap::new();
         for (index, id) in ids.iter().enumerate() {
             let raw = if let Some(over) = self
@@ -281,8 +303,9 @@ impl GuiApp {
                 over
             } else {
                 let (x, y) = positions.get(*id).copied().unwrap_or((0.5, 0.5));
-                lighting::preview_color_xy(
+                lighting::preview_color_xy_pulse(
                     mode, base, color_mode, brightness, speed, direction, t, x, y, index, total,
+                    pulse,
                 )
             };
             let shown = if self.settings.preview_corrected {
@@ -295,33 +318,52 @@ impl GuiApp {
                 Color32::from_rgb(shown[0], shown[1], shown[2]),
             );
         }
-        let animated = (mode != 0 && mode != 1 && mode != 3) || color_mode == 1;
+        // Static mode (1) must stay motionless; reactive modes animate their
+        // auto-demo pulse from the middle key.
+        let animated = mode != 0 && mode != 1;
         if animated {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
         }
         let now = DateTime::now_local();
         let clock_text = format!("{:02}:{:02}", now.hour, now.minute);
         let empty_badges = BTreeMap::new();
+        let interactive = self.paint_per_key || reactive;
         let render = KeyboardRender {
             colors: &colors,
             badges: &empty_badges,
             selected: None,
-            interactive: self.paint_per_key,
+            interactive,
             screen_texture: None,
             screen_text: &clock_text,
         };
         let clicked = keyboard::show(ui, &render);
         if let Some(clicked) = clicked {
             if clicked != "tft" {
-                if let Some(rgb) = lighting::parse_hex(&self.profile.config.rgb_color) {
-                    self.profile
-                        .per_key_rgb
-                        .insert(clicked.clone(), lighting::to_hex(rgb));
-                    self.save_profile(&format!("Zapisano kolor per-key: {clicked}"));
+                if self.paint_per_key {
+                    if let Some(rgb) = lighting::parse_hex(&self.profile.config.rgb_color) {
+                        self.profile
+                            .per_key_rgb
+                            .insert(clicked.clone(), lighting::to_hex(rgb));
+                        self.save_profile(&format!("Zapisano kolor per-key: {clicked}"));
+                    }
+                }
+                if reactive {
+                    if let Some((x, y)) = positions.get(clicked.as_str()).copied() {
+                        self.preview_pulse_origin = (x, y);
+                        self.preview_pulse_started = Some(Instant::now());
+                        ctx.request_repaint();
+                    }
                 }
             }
         }
-        ui.horizontal(|ui| {
+        let direction_text = match protocol::direction_arrow(mode, direction) {
+            Some(protocol::DirectionArrow::Left) => "< lewo".to_owned(),
+            Some(protocol::DirectionArrow::Right) => "> prawo".to_owned(),
+            Some(protocol::DirectionArrow::Up) => "^ góra".to_owned(),
+            Some(protocol::DirectionArrow::Down) => "v dół".to_owned(),
+            None => "— (tryb bez kierunku)".to_owned(),
+        };
+        ui.horizontal_wrapped(|ui| {
             muted_label(
                 ui,
                 &format!(
@@ -330,7 +372,7 @@ impl GuiApp {
                     lighting::mode_name(mode),
                     brightness,
                     speed,
-                    direction,
+                    direction_text,
                     if self.settings.preview_corrected {
                         "skorygowany (white balance + gamma)"
                     } else {
@@ -338,19 +380,26 @@ impl GuiApp {
                     }
                 ),
             );
+            if reactive {
+                muted_label(
+                    ui,
+                    "• tryb reaktywny: kliknij dowolny klawisz na podglądzie (auto-demo: G/H)",
+                );
+            }
         });
-        ui.add_space(12.0);
+        ui.add_space(8.0);
 
         let mut apply = false;
         let mut save_only = false;
         card(ui, |ui| {
             section_title(ui, "Ustawienia podświetlenia");
-            ui.add_space(8.0);
+            ui.add_space(5.0);
             egui::Grid::new("lighting_settings_grid")
                 .num_columns(4)
-                .spacing([12.0, 10.0])
+                .spacing([12.0, 7.0])
                 .show(ui, |ui| {
                     ui.label("Efekt:");
+                    let mode_before = self.profile.config.rgb_mode;
                     let current =
                         protocol::light_mode_name(self.profile.config.rgb_mode).unwrap_or("?");
                     egui::ComboBox::from_id_salt("rgb_mode")
@@ -365,6 +414,23 @@ impl GuiApp {
                                 );
                             }
                         });
+                    if self.profile.config.rgb_mode != mode_before {
+                        let mode = self.profile.config.rgb_mode;
+                        if protocol::light_mode_supports_direction(mode) {
+                            let direction = self.profile.config.direction;
+                            let valid = if protocol::light_mode_direction_is_vertical(mode) {
+                                matches!(direction, 0x02 | 0x03)
+                            } else {
+                                matches!(direction, 0x00 | 0x01)
+                            };
+                            if !valid {
+                                self.profile.config.direction = protocol::default_direction(mode);
+                            }
+                        }
+                        if !lighting::is_reactive_mode(mode) {
+                            self.preview_pulse_started = None;
+                        }
+                    }
                     ui.label("Kolor:");
                     ui.horizontal(|ui| {
                         let parsed = self.profile.config.rgb().unwrap_or(protocol::Rgb {
@@ -444,21 +510,54 @@ impl GuiApp {
                     slider_value(ui, format!("{}/5", self.profile.config.speed));
                     ui.end_row();
 
-                    ui.label("Kierunek animacji (0–3):");
-                    modern_slider_u8(ui, &mut self.profile.config.direction, 0..=3, 220.0);
-                    slider_value(ui, format!("{}/3", self.profile.config.direction));
-                    ui.end_row();
+                    let mode = self.profile.config.rgb_mode;
+                    if protocol::light_mode_supports_direction(mode) {
+                        ui.label("Lighting Direction:");
+                        ui.horizontal(|ui| {
+                            let current_arrow =
+                                protocol::direction_arrow(mode, self.profile.config.direction);
+                            let arrows: [(protocol::DirectionArrow, &str); 2] =
+                                if protocol::light_mode_direction_is_vertical(mode) {
+                                    [
+                                        (protocol::DirectionArrow::Up, "^ góra"),
+                                        (protocol::DirectionArrow::Down, "v dół"),
+                                    ]
+                                } else {
+                                    [
+                                        (protocol::DirectionArrow::Left, "< lewo"),
+                                        (protocol::DirectionArrow::Right, "> prawo"),
+                                    ]
+                                };
+                            for (arrow, label) in arrows {
+                                let selected = current_arrow == Some(arrow);
+                                if ui.selectable_label(selected, label).clicked() {
+                                    if let Some(byte) = protocol::direction_value(mode, arrow) {
+                                        self.profile.config.direction = byte;
+                                    }
+                                }
+                            }
+                        });
+                        slider_value(ui, format!("0x{:02x}", self.profile.config.direction));
+                        ui.end_row();
+                    } else {
+                        ui.label("Lighting Direction:");
+                        muted_label(ui, "— tryb nie obsługuje kierunku");
+                        ui.label("");
+                        ui.end_row();
+                    }
                 });
             ui.add_space(4.0);
             muted_label(
                 ui,
-                "Kolejność efektów 0–19 jak w oryginalnej aplikacji. Podgląd rysuje kolumny (oś X, lewo -> prawo) i wiersze (oś Y, góra -> dół) fizycznego układu 75%.",
+                "Kolejność efektów 0–19 jak w oryginale. Kierunek: tryby 10 scrolling (^/v: \
+                 0x02/0x03), 11 rolling, 12 rotating, 16 flowing, 18 tilt (</>: 0x01/0x00).",
             );
             muted_label(
                 ui,
-                "Kierunki pozostałych trybów poza static+rainbow (kolumny lewo -> prawo) pozostają do weryfikacji — zrzuty z screenshots_rgb/ nie zawierają serii per tryb.",
+                "Podgląd strict: single = wybrany kolor, rainbow = paleta wielokolorowa; \
+                 static (01) nieruchomy także w rainbow (kolumny statyczne lewo->prawo).",
             );
-            ui.add_space(8.0);
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if primary_button(ui, "Zastosuj i zapisz").clicked() {
                     apply = true;
@@ -552,18 +651,20 @@ impl GuiApp {
         ui.add_space(12.0);
         let mut clear_per_key = false;
         let mut save_per_key = false;
+        let mut send_per_key = false;
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 section_title(ui, "Per-Key RGB");
-                pending_hid_badge(ui);
+                badge(ui, "HID potwierdzony (0x20 -> 8x64 B -> 0x02)", OK);
             });
             muted_label(
                 ui,
-                "Protokół per-key: struktura pętli 0x20 -> 0x01 -> 0x02 zaobserwowana \
-                 (PROTOCOL.md §7), ale kodowanie kolorów/indeksów nie zostało zdekodowane — \
-                 kolory zapisują się lokalnie w profilu.",
+                "Potwierdzone kodowanie: 8 bloków × 64 B (512 B), 128 rekordów \
+                 [light_index, R, G, B] w kolejności LED z rgb-keyboard.xml; kanały \
+                 0..=254 (0xFF w aplikacji zapisuje się jako 0xFE). Kolory zapisują się \
+                 też lokalnie w profilu.",
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .checkbox(
                         &mut self.paint_per_key,
@@ -579,6 +680,9 @@ impl GuiApp {
                 if secondary_button(ui, "Zapisz profil").clicked() {
                     save_per_key = true;
                 }
+                if primary_button(ui, "Wyślij per-key RGB").clicked() {
+                    send_per_key = true;
+                }
             });
             ui.label(format!(
                 "Zapisane kolory per-key: {} / {}",
@@ -592,326 +696,29 @@ impl GuiApp {
         } else if save_per_key {
             self.save_profile("Zapisano profil");
         }
-        self.show_dump(ui);
-    }
-
-    pub fn tab_tft(&mut self, ui: &mut egui::Ui) {
-        self.tab_heading(
-            ui,
-            "Ekranik TFT",
-            "Podgląd obrazu/GIF-a 1:1 (128×128) z animacją, dopasowaniem i szacowanym rozmiarem.",
-        );
-        let ctx = ui.ctx().clone();
-        if self.tft.source.is_none()
-            && self.tft.error.is_none()
-            && !self.tft.path_input.trim().is_empty()
-            && std::path::Path::new(self.tft.path_input.trim()).is_file()
-        {
-            let path = self.tft.path_input.clone();
-            self.tft.load(&path, &ctx);
-        }
-        let mut load_clicked = false;
-        let mut clear_clicked = false;
-        card(ui, |ui| {
-            section_title(ui, "Obraz / GIF");
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("Ścieżka:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.tft.path_input)
-                        .desired_width(380.0)
-                        .hint_text("/ścieżka/do/obrazu.png lub animacji.gif"),
-                );
-                if primary_button(ui, "Wczytaj").clicked() {
-                    load_clicked = true;
-                }
-                if secondary_button(ui, "Wyczyść").clicked() {
-                    clear_clicked = true;
-                }
-            });
-            muted_label(
-                ui,
-                "Możesz też przeciągnąć plik obrazu/GIF wprost na okno aplikacji.",
-            );
-            ui.add_space(8.0);
-            if let Some(error) = &self.tft.error {
-                ui.colored_label(ERROR, error);
-            }
-            self.tft.advance_if_playing(&ctx);
-            if self.tft.processed.is_some() {
-                ui.horizontal(|ui| {
-                    let zoom = self.tft.zoom;
-                    let max_side = (tft::TFT_SIZE * zoom) as f32;
-                    egui::Frame::new()
-                        .fill(Color32::from_rgb(0x0a, 0x0a, 0x0c))
-                        .stroke(Stroke::new(1.0, BORDER))
-                        .corner_radius(6)
-                        .inner_margin(8)
-                        .show(ui, |ui| {
-                            if let Some(texture) = &self.tft.texture {
-                                ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                                    texture.id(),
-                                    egui::vec2(max_side, max_side),
-                                )));
-                            }
-                        });
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        let total = self
-                            .tft
-                            .processed
-                            .as_ref()
-                            .map(|frames| frames.len())
-                            .unwrap_or(0);
-                        let index = (self.tft.frame_index + 1).min(total.max(1));
-                        ui.horizontal(|ui| {
-                            if secondary_button(ui, if self.tft.playing { "Pauza" } else { "Play" })
-                                .clicked()
-                            {
-                                self.tft.playing = !self.tft.playing;
-                                self.tft.last_frame_at = std::time::Instant::now();
-                            }
-                            ui.label(RichText::new(format!("{index} / {total}")).monospace());
-                        });
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.label("Powiększenie:");
-                            for zoom in 1..=4usize {
-                                ui.selectable_value(&mut self.tft.zoom, zoom, format!("{zoom}x"));
-                            }
-                            ui.label(
-                                RichText::new("nearest-neighbor (bez rozmycia)")
-                                    .size(11.0)
-                                    .color(MUTED),
-                            );
-                        });
-                        ui.add_space(4.0);
-                        ui.label(format!(
-                            "Docelowo: {}×{} px (natywna rozdzielczość TFT)",
-                            tft::TFT_SIZE,
-                            tft::TFT_SIZE
-                        ));
-                        ui.label(format!(
-                            "Klatki źródła: {} · w uploadzie: {} / limit {}",
-                            self.tft.source_frames,
-                            total,
-                            tft::TFT_MAX_FRAMES
-                        ));
-                        let estimated = tft::blob_size(total);
-                        ui.label(format!(
-                            "Szacowany rozmiar: {} ({} B) · limit 140 klatek: {}",
-                            tft::format_bytes(estimated),
-                            estimated,
-                            tft::format_bytes(tft::max_blob_size())
-                        ));
-                        ui.label(
-                            RichText::new(
-                                "Nagłówek 256 B + 32768 B/klatkę (RGB565 LE), dopełnienie 0xFF \
-                                 do wielokrotności 4096 B (PROTOCOL.md §5).",
-                            )
-                            .size(11.0)
-                            .color(MUTED),
-                        );
-                    });
-                });
-                ui.add_space(8.0);
-                let mut reprocess = false;
-                let mut speed_changed = false;
-                egui::Grid::new("tft_controls")
-                    .num_columns(2)
-                    .spacing([16.0, 6.0])
-                    .show(ui, |ui| {
-                        ui.label("Dopasowanie:");
-                        ui.horizontal(|ui| {
-                            for fit in tft::FitMode::ALL {
-                                if ui
-                                    .selectable_label(self.tft.fit == fit, fit.label())
-                                    .clicked()
-                                    && self.tft.fit != fit
-                                {
-                                    self.tft.fit = fit;
-                                    reprocess = true;
-                                }
-                            }
-                        });
-                        ui.end_row();
-
-                        ui.label("Prędkość / FPS:");
-                        let base_fps = 1000.0 / 100.0;
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add(
-                                    egui::Slider::new(&mut self.tft.speed, 0.25..=4.0)
-                                        .logarithmic(true)
-                                        .text("×"),
-                                )
-                                .changed()
-                            {
-                                speed_changed = true;
-                            }
-                            ui.label(
-                                RichText::new(format!(
-                                    "≈ {:.1} FPS (bazowo {:.0} FPS)",
-                                    base_fps * self.tft.speed,
-                                    base_fps
-                                ))
-                                .size(11.0)
-                                .color(MUTED),
-                            );
-                        });
-                        ui.end_row();
-
-                        ui.label("Jasność:");
-                        if ui
-                            .add(egui::Slider::new(&mut self.tft.brightness, -100..=100))
-                            .changed()
-                        {
-                            reprocess = true;
-                        }
-                        ui.end_row();
-
-                        ui.label("Kontrast:");
-                        if ui
-                            .add(egui::Slider::new(&mut self.tft.contrast, -100..=100))
-                            .changed()
-                        {
-                            reprocess = true;
-                        }
-                        ui.end_row();
-
-                        ui.label("Limit klatek:");
-                        let max_frames = self.tft.source_frames.max(1);
-                        if ui
-                            .add(
-                                egui::Slider::new(
-                                    &mut self.tft.frame_limit,
-                                    1..=tft::TFT_MAX_FRAMES.min(max_frames),
-                                )
-                                .text("klatek"),
-                            )
-                            .changed()
-                        {
-                            reprocess = true;
-                        }
-                        ui.end_row();
-                    });
-                if speed_changed {
-                    reprocess = true;
-                }
-                if reprocess {
-                    self.tft.reprocess(&ctx);
-                }
-                if let Some(processed) = &self.tft.processed {
-                    if let Err(error) = tft::build_blob(processed) {
-                        ui.colored_label(ERROR, format!("Blob TFT: {error}"));
-                    }
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.add_enabled(false, egui::Button::new("Wgraj na ekranik"));
-                    pending_hid_badge(ui);
-                });
-                muted_label(
-                    ui,
-                    "Wysyłka PNG/GIF na ekranik pozostaje wyłączona: w przechwyconej sesji \
-                     oryginalnej aplikacji obraz wczytano do edytora, ale nie kliknięto \
-                     „Upload to keyboard” — brak potwierdzonej ramki HID transferu (PROTOCOL.md §5/§8).",
-                );
-                muted_label(
-                    ui,
-                    "Edytor TFT w tej wersji aplikacji Ajazz nie zawiera ustawień języka menu ani stylu zegara; zmiana języka interfejsu wysyła zero ramek HID.",
-                );
-                if secondary_button(ui, "Zapisz ścieżkę w profilu").clicked() {
-                    self.profile.config.tft.last_image = self.tft.path_input.clone();
-                    self.save_profile("Zapisano ścieżkę TFT");
+        if send_per_key {
+            let mut assignments: Vec<(u8, protocol::Rgb)> = Vec::new();
+            let mut parse_error: Option<String> = None;
+            for (key, color) in &self.profile.per_key_rgb {
+                let Some(index) = protocol::gui_key_light_index(key) else {
+                    continue;
+                };
+                match protocol::Rgb::parse_hex(color) {
+                    Ok(rgb) => assignments.push((index, rgb)),
+                    Err(error) => parse_error = Some(format!("{key}: {error}")),
                 }
             }
-        });
-        if load_clicked {
-            let path = self.tft.path_input.clone();
-            self.tft.load(&path, &ctx);
-            if self.tft.error.is_none() {
-                self.profile.config.tft.last_image = path;
-                self.save_profile("Zapisano ścieżkę TFT");
-                self.set_status("Wczytano obraz/GIF do podglądu TFT.");
-            }
-        }
-        if clear_clicked {
-            self.tft = super::TftState::default();
-            self.profile.config.tft.last_image.clear();
-            self.save_profile("Wyczyszczono ścieżkę TFT");
-            self.set_status("Wyczyszczono obraz TFT.");
-        }
-
-        ui.add_space(12.0);
-        let mut style_changed = false;
-        let mut save_style = false;
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                section_title(ui, "Zegar ekraniku i synchronizacja");
-                let ok = self.timer.is_enabled();
-                status_pill(ui, &format!("timer: {}", self.timer.summary()), ok);
-            });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("Slot ekranu:");
-                ui.add(
-                    egui::DragValue::new(&mut self.profile.config.tft.slot)
-                        .range(1..=protocol::TFT_SLOT_MAX)
-                        .speed(0.1),
-                );
-                if primary_button(ui, "Synchronizuj czas teraz").clicked() {
-                    self.sync_time_now();
+            if let Some(error) = parse_error {
+                self.set_error(format!("Per-key RGB: {error}"));
+            } else {
+                match protocol::per_key_rgb_sequence(&assignments) {
+                    Ok(frames) => self.send_frames(
+                        &frames,
+                        &format!("Per-key RGB ({} klawiszy)", assignments.len()),
+                    ),
+                    Err(error) => self.set_error(format!("Per-key RGB: {error}")),
                 }
-                if secondary_button(ui, "Odśwież status").clicked() {
-                    self.refresh_units();
-                }
-            });
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Styl / motyw zegara:");
-                let styles = [
-                    ("digital", "Cyfrowy"),
-                    ("analog", "Analogowy"),
-                    ("minimal", "Minimalistyczny"),
-                    ("datetime", "Data i godzina"),
-                ];
-                let current_label = styles
-                    .iter()
-                    .find(|(id, _)| *id == self.profile.tft_clock_style)
-                    .map(|(_, label)| *label)
-                    .unwrap_or("Cyfrowy");
-                egui::ComboBox::from_id_salt("tft_clock_style")
-                    .selected_text(current_label)
-                    .show_ui(ui, |ui| {
-                        for (id, label) in styles {
-                            if ui
-                                .selectable_label(self.profile.tft_clock_style == id, label)
-                                .clicked()
-                            {
-                                self.profile.tft_clock_style = id.to_owned();
-                                style_changed = true;
-                            }
-                        }
-                    });
-                pending_hid_badge(ui);
-            });
-            muted_label(
-                ui,
-                "Wybór stylu/motywu zegara jest lokalny — oryginalna aplikacja Beta 1.0.0.5 \
-                 nie eksponuje stylu zegara ani menu TFT, więc ramka HID pozostaje niepotwierdzona. \
-                 Synchronizacja czasu używa potwierdzonej transakcji RTC (0x28).",
-            );
-            if style_changed {
-                self.settings.tft_clock_style = self.profile.tft_clock_style.clone();
-                self.save_settings();
             }
-            if secondary_button(ui, "Zapisz styl w profilu").clicked() {
-                save_style = true;
-            }
-        });
-        if save_style {
-            self.save_profile("Zapisano styl zegara TFT");
         }
         self.show_dump(ui);
     }
@@ -953,7 +760,7 @@ impl GuiApp {
                 selected: self.selected_key.as_deref(),
                 interactive: true,
                 screen_texture: None,
-                screen_text: "TFT",
+                screen_text: "",
             };
             let clicked = keyboard::show(ui, &render);
             if let Some(clicked) = clicked {
@@ -1496,63 +1303,134 @@ impl GuiApp {
         let mut export_toml = false;
         let mut import_json = false;
         let mut import_toml = false;
-        card(ui, |ui| {
-            section_title(ui, "Profile");
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Aktywny: {}", self.settings.active_profile));
-                for name in self.profiles.clone() {
-                    let active = name == self.settings.active_profile;
-                    if ui.selectable_label(active, &name).clicked() && !active {
-                        switch_to = Some(name);
+        let mut settings_changed = false;
+        let mut autostart_changed = false;
+        ui.columns(2, |cols| {
+            card(&mut cols[0], |ui| {
+                section_title(ui, "Profile");
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("Aktywny: {}", self.settings.active_profile));
+                    for name in self.profiles.clone() {
+                        let active = name == self.settings.active_profile;
+                        if ui.selectable_label(active, &name).clicked() && !active {
+                            switch_to = Some(name);
+                        }
                     }
-                }
-            });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("Nowy profil:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_profile_name)
-                        .desired_width(180.0)
-                        .hint_text("np. Gaming"),
-                );
-                if primary_button(ui, "Dodaj (kopia)").clicked() {
-                    add_profile = true;
-                }
-            });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Nowy profil:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_profile_name)
+                            .desired_width(130.0)
+                            .hint_text("np. Gaming"),
+                    );
+                    if primary_button(ui, "Dodaj (kopia)").clicked() {
+                        add_profile = true;
+                    }
+                });
+                ui.add_space(4.0);
                 ui.label("Import/eksport:");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.io_path)
-                        .desired_width(330.0)
+                        .desired_width(ui.available_width())
                         .hint_text("/ścieżka/do/profilu.json lub .toml"),
                 );
-                if secondary_button(ui, "Eksport JSON").clicked() {
-                    export_json = true;
-                }
-                if secondary_button(ui, "Eksport TOML").clicked() {
-                    export_toml = true;
-                }
-                if secondary_button(ui, "Import JSON").clicked() {
-                    import_json = true;
-                }
-                if secondary_button(ui, "Import TOML").clicked() {
-                    import_toml = true;
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if secondary_button(ui, "Eksport JSON").clicked() {
+                        export_json = true;
+                    }
+                    if secondary_button(ui, "Eksport TOML").clicked() {
+                        export_toml = true;
+                    }
+                    if secondary_button(ui, "Import JSON").clicked() {
+                        import_json = true;
+                    }
+                    if secondary_button(ui, "Import TOML").clicked() {
+                        import_toml = true;
+                    }
+                });
+                ui.collapsing("Podgląd config.toml", |ui| {
+                    match self.profile.config.to_toml() {
+                        Ok(text) => {
+                            egui::ScrollArea::vertical()
+                                .max_height(110.0)
+                                .show(ui, |ui| ui.monospace(text));
+                        }
+                        Err(error) => {
+                            ui.colored_label(ERROR, format!("Profil niepoprawny: {error}"));
+                        }
+                    }
+                });
             });
-            ui.add_space(6.0);
-            ui.collapsing("Podgląd config.toml", |ui| {
-                match self.profile.config.to_toml() {
-                    Ok(text) => {
-                        egui::ScrollArea::vertical()
-                            .max_height(150.0)
-                            .show(ui, |ui| ui.monospace(text));
-                    }
-                    Err(error) => {
-                        ui.colored_label(ERROR, format!("Profil niepoprawny: {error}"));
+            card(&mut cols[1], |ui| {
+                section_title(ui, "Autostart i zasobnik systemowy");
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "Plik autostartu: {}",
+                            autostart::desktop_file_path(&autostart::config_home()).display()
+                        ))
+                        .size(10.5)
+                        .color(MUTED),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(2.0);
+                if ui
+                    .checkbox(
+                        &mut self.settings.autostart_enabled,
+                        "Uruchamiaj AK820-Linux z systemem (autostart)",
+                    )
+                    .changed()
+                {
+                    settings_changed = true;
+                    autostart_changed = true;
+                }
+                if ui
+                    .checkbox(
+                        &mut self.settings.start_minimized,
+                        "Uruchamiaj zminimalizowane do zasobnika (--minimized)",
+                    )
+                    .changed()
+                {
+                    settings_changed = true;
+                    if self.settings.autostart_enabled {
+                        autostart_changed = true;
                     }
                 }
+                if ui
+                    .checkbox(
+                        &mut self.settings.close_to_tray,
+                        "Chowaj do zasobnika po zamknięciu okna (X); wyjście: tray lub Ctrl+Q",
+                    )
+                    .changed()
+                {
+                    settings_changed = true;
+                }
+                if ui
+                    .checkbox(
+                        &mut self.settings.sync_clock_on_start,
+                        "Automatyczna synchronizacja zegara TFT przy starcie aplikacji",
+                    )
+                    .changed()
+                {
+                    settings_changed = true;
+                }
+                if ui
+                    .checkbox(
+                        &mut self.settings.autostart_sync_clock,
+                        "Synchronizacja zegara przy logowaniu (autostart + start aplikacji)",
+                    )
+                    .changed()
+                {
+                    settings_changed = true;
+                }
+                muted_label(
+                    ui,
+                    "Zasobnik: StatusNotifierItem (ksni); Otwórz / profil / Synchronizuj / Zakończ.",
+                );
             });
         });
         if add_profile {
@@ -1571,76 +1449,6 @@ impl GuiApp {
         } else if import_toml {
             self.import_profile_toml(&io_path);
         }
-
-        ui.add_space(12.0);
-        let mut settings_changed = false;
-        let mut autostart_changed = false;
-        card(ui, |ui| {
-            section_title(ui, "Autostart i zasobnik systemowy");
-            ui.label(
-                RichText::new(format!(
-                    "Plik autostartu: {}",
-                    autostart::desktop_file_path(&autostart::config_home()).display()
-                ))
-                .size(11.0)
-                .color(MUTED),
-            );
-            ui.add_space(4.0);
-            if ui
-                .checkbox(
-                    &mut self.settings.autostart_enabled,
-                    "Uruchamiaj AK820-Linux z systemem (autostart)",
-                )
-                .changed()
-            {
-                settings_changed = true;
-                autostart_changed = true;
-            }
-            if ui
-                .checkbox(
-                    &mut self.settings.start_minimized,
-                    "Uruchamiaj zminimalizowane do zasobnika (--minimized)",
-                )
-                .changed()
-            {
-                settings_changed = true;
-                if self.settings.autostart_enabled {
-                    autostart_changed = true;
-                }
-            }
-            if ui
-                .checkbox(
-                    &mut self.settings.close_to_tray,
-                    "Chowaj do zasobnika po zamknięciu okna (X); wyjście: tray lub Ctrl+Q",
-                )
-                .changed()
-            {
-                settings_changed = true;
-            }
-            if ui
-                .checkbox(
-                    &mut self.settings.sync_clock_on_start,
-                    "Automatyczna synchronizacja zegara TFT przy starcie aplikacji",
-                )
-                .changed()
-            {
-                settings_changed = true;
-            }
-            if ui
-                .checkbox(
-                    &mut self.settings.autostart_sync_clock,
-                    "Synchronizacja zegara przy logowaniu (autostart + start aplikacji)",
-                )
-                .changed()
-            {
-                settings_changed = true;
-            }
-            muted_label(
-                ui,
-                "Zasobnik używa StatusNotifierItem (ksni). Lewy klik przywraca/ukrywa okno, \
-                 menu: Otwórz, Aktywny profil, Synchronizuj czas teraz, Zakończ.",
-            );
-        });
         if settings_changed {
             self.save_settings();
         }
@@ -1648,26 +1456,25 @@ impl GuiApp {
             self.apply_autostart();
         }
 
-        ui.add_space(12.0);
+        ui.add_space(8.0);
         let mut hw_changed = false;
         let mut reset_hw = false;
         let mut send_win_lock: Option<bool> = None;
+        let mut send_power_settings = false;
         card(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 section_title(ui, "Ustawienia sprzętowe");
-                badge(ui, "Win lock: HID potwierdzony", OK);
+                badge(ui, "Win lock + Sleep + Key Response: HID potwierdzony", OK);
             });
             muted_label(
                 ui,
-                "Win lock wysyła potwierdzoną transakcję 0x18 -> 0x17 -> 0x02. Pozostałe pola \
-                 zapisują się lokalnie: ramki czasu uśpienia, wyłączenia podświetlenia i \
-                 debounce nie zostały przechwycone, a polling rate nie występuje w aplikacji \
-                 Ajazz Beta 1.0.0.5.",
+                "Win lock: 0x18->0x17->0x02; Sleep/Key Response: 0x18->0x17->data->0x02 \
+                 (payload[6]=Sleep, payload[8]=Key Response). Backlight/polling lokalne.",
             );
             ui.add_space(4.0);
             egui::Grid::new("hw_settings")
                 .num_columns(2)
-                .spacing([14.0, 6.0])
+                .spacing([14.0, 3.0])
                 .show(ui, |ui| {
                     ui.label("Język interfejsu aplikacji:");
                     ui.horizontal(|ui| {
@@ -1708,19 +1515,61 @@ impl GuiApp {
                     });
                     ui.end_row();
 
-                    ui.label("Czas uśpienia (min):");
+                    ui.label("Czas uśpienia (Sleep Time):");
                     ui.horizontal(|ui| {
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut self.settings.sleep_timeout_min)
-                                    .range(0..=1440)
-                                    .suffix(" min"),
-                            )
-                            .changed()
-                        {
-                            hw_changed = true;
+                        egui::ComboBox::from_id_salt("sleep_time_option")
+                            .selected_text(match self.settings.sleep_time_option {
+                                protocol::SLEEP_OPTION_OFF => "No Sleep",
+                                protocol::SLEEP_OPTION_1_MIN => "1 min",
+                                protocol::SLEEP_OPTION_5_MIN => "5 min",
+                                protocol::SLEEP_OPTION_30_MIN => "30 min",
+                                _ => "5 min",
+                            })
+                            .show_ui(ui, |ui| {
+                                for (value, label) in [
+                                    (protocol::SLEEP_OPTION_OFF, "No Sleep"),
+                                    (protocol::SLEEP_OPTION_1_MIN, "1 min"),
+                                    (protocol::SLEEP_OPTION_5_MIN, "5 min"),
+                                    (protocol::SLEEP_OPTION_30_MIN, "30 min"),
+                                ] {
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.settings.sleep_time_option,
+                                            value,
+                                            label,
+                                        )
+                                        .changed()
+                                    {
+                                        hw_changed = true;
+                                    }
+                                }
+                            });
+                        muted_label(ui, "potwierdzone 1 min (0x01) / 5 min (0x02)");
+                    });
+                    ui.end_row();
+
+                    ui.label("Key Response Time / Debounce:");
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt("key_response_level")
+                            .selected_text(format!("{} Level", self.settings.key_response_level))
+                            .show_ui(ui, |ui| {
+                                for level in protocol::KEY_RESPONSE_MIN..=protocol::KEY_RESPONSE_MAX
+                                {
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.settings.key_response_level,
+                                            level,
+                                            format!("{level} Level"),
+                                        )
+                                        .changed()
+                                    {
+                                        hw_changed = true;
+                                    }
+                                }
+                            });
+                        if primary_button(ui, "Wyślij Sleep + Key Response").clicked() {
+                            send_power_settings = true;
                         }
-                        muted_label(ui, "lokalnie — brak ramki");
                     });
                     ui.end_row();
 
@@ -1755,22 +1604,6 @@ impl GuiApp {
                         muted_label(ui, "lokalnie — brak ustawienia w aplikacji Ajazz");
                     });
                     ui.end_row();
-
-                    ui.label("Debounce:");
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut self.settings.debounce_ms)
-                                    .range(0..=50)
-                                    .suffix(" ms"),
-                            )
-                            .changed()
-                        {
-                            hw_changed = true;
-                        }
-                        muted_label(ui, "lokalnie — brak ramki");
-                    });
-                    ui.end_row();
                 });
             ui.add_space(4.0);
             if secondary_button(ui, "Przywróć ustawienia fabryczne (lokalnie)").clicked() {
@@ -1781,15 +1614,14 @@ impl GuiApp {
             let defaults = crate::settings::AppSettings::default();
             self.settings.language = defaults.language;
             self.settings.win_lock = defaults.win_lock;
+            self.settings.sleep_time_option = defaults.sleep_time_option;
+            self.settings.key_response_level = defaults.key_response_level;
             self.settings.sleep_timeout_min = defaults.sleep_timeout_min;
             self.settings.backlight_timeout_min = defaults.backlight_timeout_min;
             self.settings.polling_rate_hz = defaults.polling_rate_hz;
             self.settings.debounce_ms = defaults.debounce_ms;
             hw_changed = true;
-            self.set_status(
-                "Przywrócono lokalne ustawienia fabryczne — reset samego urządzenia wymaga \
-                 potwierdzenia ramki HID.",
-            );
+            self.set_status("Przywrócono lokalne ustawienia fabryczne.");
         }
         if hw_changed {
             self.save_settings();
@@ -1805,46 +1637,62 @@ impl GuiApp {
                 },
             );
         }
+        if send_power_settings {
+            let frames = protocol::power_settings_sequence(
+                self.settings.sleep_time_option,
+                self.settings.key_response_level,
+            );
+            self.send_frames(
+                &frames,
+                &format!(
+                    "Sleep Time {} + Key Response {} Level",
+                    match self.settings.sleep_time_option {
+                        protocol::SLEEP_OPTION_OFF => "No Sleep",
+                        protocol::SLEEP_OPTION_1_MIN => "1 min",
+                        protocol::SLEEP_OPTION_5_MIN => "5 min",
+                        protocol::SLEEP_OPTION_30_MIN => "30 min",
+                        _ => "5 min",
+                    },
+                    self.settings.key_response_level
+                ),
+            );
+        }
 
-        ui.add_space(12.0);
+        ui.add_space(8.0);
         card(ui, |ui| {
-            section_title(ui, "Aplikacja");
-            ui.add_space(4.0);
-            if ui
-                .checkbox(
-                    &mut self.dry_run,
-                    "Tryb Dry-run — buduj i pokazuj ramki, nic nie wysyłaj do klawiatury",
-                )
-                .changed()
-            {
-                self.set_status(if self.dry_run {
-                    "Dry-run włączony: ramki będą tylko wyświetlane w Diagnostyce."
-                } else {
-                    "Dry-run wyłączony: ramki będą wysyłane do klawiatury."
-                });
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                section_title(ui, "Aplikacja");
+                if ui
+                    .checkbox(
+                        &mut self.dry_run,
+                        "Dry-run — buduj i pokazuj ramki, nic nie wysyłaj",
+                    )
+                    .changed()
+                {
+                    self.set_status(if self.dry_run {
+                        "Dry-run włączony: ramki będą tylko wyświetlane w Diagnostyce."
+                    } else {
+                        "Dry-run wyłączony: ramki będą wysyłane do klawiatury."
+                    });
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
                 if primary_button(ui, "Zapisz konfigurację").clicked() {
                     self.save_config_only();
                 }
                 if secondary_button(ui, "Zastosuj teraz").clicked() {
                     self.apply_profile();
                 }
-            });
-            ui.label(
-                RichText::new(format!("Plik profilu: {}", self.config_path.display()))
-                    .size(11.0)
+                ui.label(
+                    RichText::new(format!(
+                        "Profil: {} · Ustawienia: {}",
+                        self.config_path.display(),
+                        crate::settings::AppSettings::path_in(&self.config_dir).display()
+                    ))
+                    .size(10.5)
                     .color(MUTED),
-            );
-            ui.label(
-                RichText::new(format!(
-                    "Ustawienia aplikacji: {}",
-                    crate::settings::AppSettings::path_in(&self.config_dir).display()
-                ))
-                .size(11.0)
-                .color(MUTED),
-            );
+                );
+            });
         });
         self.show_dump(ui);
     }
@@ -2140,11 +1988,14 @@ impl GuiApp {
                 });
                 if !check.release.notes.is_empty() {
                     ui.add_space(4.0);
+                    let notes = crate::update::plain_release_notes(&check.release.notes);
                     egui::ScrollArea::vertical()
                         .id_salt("release_notes")
-                        .max_height(170.0)
+                        .max_height(230.0)
                         .show(ui, |ui| {
-                            ui.label(RichText::new(&check.release.notes).size(12.0));
+                            for line in notes.lines() {
+                                ui.label(RichText::new(line).size(12.0));
+                            }
                         });
                 }
                 if let Some(asset) = &check.asset {

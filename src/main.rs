@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ak820_linux::{apply, config::Config, device, protocol};
+use ak820_linux::{apply, config::Config, device, protocol, tft};
 use clap::{Parser, Subcommand};
 
 use protocol::{time_sequence, DateTime, Rgb};
@@ -74,6 +74,33 @@ enum Command {
     /// Send the captured keymap-write template (assign macro to F6)
     KeymapSend,
 
+    /// Send the confirmed Sleep Time + Key Response Time settings transaction
+    /// (captured 0x18 -> 0x17 -> data -> 0x02)
+    PowerSettings {
+        /// Sleep Time option: off, 1, 5 or 30 minutes
+        #[arg(long, value_parser = ["off", "1", "5", "30"])]
+        sleep: String,
+        /// Key Response Time / debounce level 1..=5
+        #[arg(long = "key-response", default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        key_response: u8,
+    },
+
+    /// Send a confirmed real-time per-key RGB table (loop 0x20 -> 8×64 B -> 0x02).
+    /// Assignments are `KEY=RRGGBB` using GUI key ids (e.g. esc=#ff0000 a=00ff00).
+    PerKey {
+        /// Key assignments; no assignment sends an all-off table
+        assignments: Vec<String>,
+    },
+
+    /// Upload a PNG/GIF to the TFT screen (confirmed 0x18 -> 0x72 -> 4097 B chunks -> 0x02)
+    TftUpload {
+        /// Image or GIF file (128×128 target; shown fit by default)
+        path: PathBuf,
+        /// 1-based screen slot
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=140))]
+        slot: u8,
+    },
+
     /// Apply the saved profile: time sync (if enabled) and lighting settings.
     /// Without a profile file only the TFT clock is synchronized.
     Apply,
@@ -131,6 +158,47 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::KeymapSend => {
             let frames = protocol::keymap_confirmed_sequence();
             emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::PowerSettings {
+            sleep,
+            key_response,
+        } => {
+            let sleep_option = match sleep.as_str() {
+                "off" => protocol::SLEEP_OPTION_OFF,
+                "1" => protocol::SLEEP_OPTION_1_MIN,
+                "5" => protocol::SLEEP_OPTION_5_MIN,
+                "30" => protocol::SLEEP_OPTION_30_MIN,
+                _ => return Err(format!("invalid sleep option '{sleep}'")),
+            };
+            let frames = protocol::power_settings_sequence(sleep_option, key_response);
+            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::PerKey { assignments } => {
+            let mut mapped = Vec::new();
+            for assignment in assignments {
+                let (key, color) = assignment
+                    .split_once('=')
+                    .ok_or_else(|| format!("expected KEY=RRGGBB, got '{assignment}'"))?;
+                let index = protocol::gui_key_light_index(key.trim()).ok_or_else(|| {
+                    format!("unknown key id '{key}' (use GUI key ids like esc, a, space)")
+                })?;
+                mapped.push((index, Rgb::parse_hex(color)?));
+            }
+            let frames = protocol::per_key_rgb_sequence(&mapped)?;
+            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+        }
+        Command::TftUpload { path, slot } => {
+            let raw = tft::load_animation(&path)?;
+            let processed = tft::process_animation(&raw, tft::TftOptions::default());
+            let blob = tft::build_blob(&processed)?;
+            emit_tft_upload(
+                dry_run,
+                device_path.as_deref(),
+                &api,
+                &interfaces,
+                slot,
+                &blob,
+            )
         }
         Command::Apply => {
             let loaded = if default_config {
@@ -213,4 +281,50 @@ fn emit(
         device::open_interface(api, interface)?
     };
     device::send_sequence(&hid, frames)
+}
+
+fn emit_tft_upload(
+    dry_run: bool,
+    device_path: Option<&str>,
+    api: &hidapi::HidApi,
+    interfaces: &[device::Interface],
+    slot: u8,
+    blob: &[u8],
+) -> Result<(), String> {
+    let chunks = protocol::screen_upload_chunks(blob)?;
+    let chunk_count = chunks.len() as u16;
+    let preamble = protocol::screen_upload_preamble(slot, chunk_count);
+    if dry_run {
+        print!("{}", apply::frame_dump(&preamble));
+        for (index, chunk) in chunks.iter().enumerate() {
+            println!(
+                "output chunk {}: {}",
+                index + 1,
+                protocol::hex_string(chunk)
+            );
+        }
+        println!(
+            "frame {}: {}  [readback=true]",
+            preamble.len() + chunks.len() + 1,
+            protocol::hex_string(&protocol::wire(&protocol::screen_upload_commit().payload))
+        );
+        return Ok(());
+    }
+    let hid = if let Some(path) = device_path {
+        device::open_path(api, path)?
+    } else {
+        let interface = device::select_control(interfaces).ok_or_else(|| {
+            "no Ajazz AK820 Pro HID interface found (check cable and udev rule)".to_owned()
+        })?;
+        device::open_interface(api, interface)?
+    };
+    let screen = device::select_screen(interfaces).ok_or_else(|| {
+        "no screen collection (usage page 0xFF68/0xFF67) found for TFT upload".to_owned()
+    })?;
+    let written = device::send_screen_upload(&hid, &screen.path_display(), slot, blob)?;
+    println!(
+        "TFT upload: slot {slot}, {written} chunks ({} bytes) sent.",
+        blob.len()
+    );
+    Ok(())
 }

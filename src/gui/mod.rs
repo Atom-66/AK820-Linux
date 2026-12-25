@@ -3,6 +3,7 @@
 
 mod keyboard;
 mod tabs;
+mod tft_tab;
 mod theme;
 mod tray;
 
@@ -103,10 +104,6 @@ impl UnitStatus {
     fn is_enabled(&self) -> bool {
         self.enabled == "enabled"
     }
-
-    fn summary(&self) -> String {
-        format!("{} / {}", self.active, self.enabled)
-    }
 }
 
 pub fn systemctl(args: &[&str]) -> String {
@@ -130,9 +127,9 @@ pub fn systemctl(args: &[&str]) -> String {
 
 pub struct TftState {
     pub path_input: String,
+    pub export_path: String,
     pub source: Option<Vec<tft::RawFrame>>,
     pub source_frames: usize,
-    pub processed: Option<Vec<tft::ProcessedFrame>>,
     pub error: Option<String>,
     pub fit: tft::FitMode,
     pub brightness: i32,
@@ -143,18 +140,34 @@ pub struct TftState {
     pub playing: bool,
     pub frame_index: usize,
     pub last_frame_at: Instant,
-    pub texture: Option<egui::TextureHandle>,
-    pub texture_frame: Option<usize>,
-    pub dirty_texture: bool,
+    pub doc: tft::TftDocument,
+    pub mode_preview: bool,
+    pub grid: bool,
+    pub brush_mode: bool,
+    pub brush_size: u32,
+    pub text_input: String,
+    pub font_size: u32,
+    pub color: [u8; 3],
+    pub hue: f32,
+    pub sat: f32,
+    pub val: f32,
+    pub canvas_texture: Option<egui::TextureHandle>,
+    pub canvas_key: Option<(usize, u64)>,
+    pub frame_versions: Vec<u64>,
+    pub thumb_textures: Vec<Option<egui::TextureHandle>>,
+    pub thumb_versions: Vec<u64>,
+    pub last_paint: Option<(i32, i32)>,
+    pub stroke_active: bool,
+    pub saved_gif_path: String,
 }
 
 impl Default for TftState {
     fn default() -> Self {
         Self {
             path_input: String::new(),
+            export_path: "~/ak820-tft-export.gif".to_owned(),
             source: None,
             source_frames: 0,
-            processed: None,
             error: None,
             fit: tft::FitMode::Fit,
             brightness: 0,
@@ -165,9 +178,25 @@ impl Default for TftState {
             playing: true,
             frame_index: 0,
             last_frame_at: Instant::now(),
-            texture: None,
-            texture_frame: None,
-            dirty_texture: true,
+            doc: tft::TftDocument::blank_document(),
+            mode_preview: false,
+            grid: false,
+            brush_mode: false,
+            brush_size: 1,
+            text_input: String::new(),
+            font_size: 16,
+            color: [255, 122, 0],
+            hue: 28.0,
+            sat: 1.0,
+            val: 1.0,
+            canvas_texture: None,
+            canvas_key: None,
+            frame_versions: Vec::new(),
+            thumb_textures: Vec::new(),
+            thumb_versions: Vec::new(),
+            last_paint: None,
+            stroke_active: false,
+            saved_gif_path: String::new(),
         }
     }
 }
@@ -184,70 +213,138 @@ impl TftState {
         .clamped()
     }
 
-    pub fn reprocess(&mut self, ctx: &egui::Context) {
-        self.processed = self
-            .source
-            .as_ref()
-            .map(|frames| tft::process_animation(frames, self.options()));
+    pub fn reset_caches(&mut self) {
+        self.canvas_texture = None;
+        self.canvas_key = None;
+        self.thumb_textures.clear();
+        self.thumb_versions.clear();
+        self.frame_versions = vec![0; self.doc.frame_count()];
+    }
+
+    pub fn invalidate_frame(&mut self, index: usize) {
+        while self.frame_versions.len() < self.doc.frame_count() {
+            self.frame_versions.push(0);
+        }
+        if index < self.frame_versions.len() {
+            self.frame_versions[index] = self.frame_versions[index].wrapping_add(1);
+        }
+        self.canvas_key = None;
+    }
+
+    pub fn invalidate_all(&mut self) {
+        self.canvas_key = None;
+        self.thumb_textures.clear();
+        self.thumb_versions.clear();
+        self.frame_versions = vec![0; self.doc.frame_count()];
+    }
+
+    pub fn sync_structure(&mut self) {
+        if self.frame_versions.len() != self.doc.frame_count() {
+            self.invalidate_all();
+        }
+        self.doc.clamp_selected();
+    }
+
+    pub fn reprocess(&mut self, _ctx: &egui::Context) {
+        if let Some(source) = &self.source {
+            self.doc = tft::TftDocument::from_raw(source, self.options());
+            self.error = None;
+        }
         self.frame_index = 0;
         self.last_frame_at = Instant::now();
-        self.dirty_texture = true;
-        self.update_texture(ctx);
+        self.mode_preview = false;
+        self.reset_caches();
     }
 
-    pub fn update_texture(&mut self, ctx: &egui::Context) {
-        let Some(processed) = &self.processed else {
-            self.texture = None;
-            self.texture_frame = None;
-            return;
-        };
-        if processed.is_empty() {
-            self.texture = None;
-            self.texture_frame = None;
-            return;
+    pub fn displayed_index(&mut self, ctx: &egui::Context) -> usize {
+        self.doc.clamp_selected();
+        if !self.mode_preview {
+            return self.doc.selected;
         }
-        let index = self.frame_index.min(processed.len() - 1);
-        if self.texture_frame == Some(index) && !self.dirty_texture {
-            return;
+        let total = self.doc.frame_count();
+        if self.frame_index >= total {
+            self.frame_index = 0;
         }
-        let frame = &processed[index];
+        if self.playing && total > 1 {
+            let delay = self.doc.frames[self.frame_index].delay_ms.max(20);
+            let elapsed = self.last_frame_at.elapsed().as_millis() as u32;
+            if elapsed >= delay {
+                self.frame_index = (self.frame_index + 1) % total;
+                self.last_frame_at = Instant::now();
+            }
+            let remaining = delay.saturating_sub(self.last_frame_at.elapsed().as_millis() as u32);
+            ctx.request_repaint_after(Duration::from_millis(remaining.max(10) as u64));
+        }
+        self.frame_index
+    }
+
+    pub fn ensure_canvas_texture(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+    ) -> Option<egui::TextureId> {
+        self.doc.clamp_selected();
+        while self.frame_versions.len() < self.doc.frame_count() {
+            self.frame_versions.push(0);
+        }
+        let index = index.min(self.doc.frame_count().saturating_sub(1));
+        let version = self.frame_versions.get(index).copied().unwrap_or(0);
+        if self.canvas_key == Some((index, version)) && self.canvas_texture.is_some() {
+            return self.canvas_texture.as_ref().map(|t| t.id());
+        }
+        let frame = &self.doc.frames[index];
         let image =
             egui::ColorImage::from_rgba_unmultiplied([tft::TFT_SIZE, tft::TFT_SIZE], &frame.rgba);
-        self.texture = Some(ctx.load_texture("tft_preview", image, egui::TextureOptions::NEAREST));
-        self.texture_frame = Some(index);
-        self.dirty_texture = false;
+        self.canvas_texture =
+            Some(ctx.load_texture("tft_canvas", image, egui::TextureOptions::NEAREST));
+        self.canvas_key = Some((index, version));
+        self.canvas_texture.as_ref().map(|t| t.id())
     }
 
-    pub fn advance_if_playing(&mut self, ctx: &egui::Context) {
-        self.update_texture(ctx);
-        let Some(processed) = &self.processed else {
-            return;
-        };
-        if !self.playing || processed.len() <= 1 {
-            return;
+    pub fn ensure_thumb(&mut self, ctx: &egui::Context, index: usize) -> Option<egui::TextureId> {
+        if index >= self.doc.frame_count() {
+            return None;
         }
-        let delay = processed[self.frame_index.min(processed.len() - 1)]
-            .delay_ms
-            .max(20);
-        let elapsed = self.last_frame_at.elapsed().as_millis() as u32;
-        if elapsed >= delay {
-            self.frame_index = (self.frame_index + 1) % processed.len();
-            self.last_frame_at = Instant::now();
-            self.dirty_texture = true;
-            self.update_texture(ctx);
+        while self.frame_versions.len() < self.doc.frame_count() {
+            self.frame_versions.push(0);
         }
-        let remaining = delay.saturating_sub(self.last_frame_at.elapsed().as_millis() as u32);
-        ctx.request_repaint_after(Duration::from_millis(remaining.max(10) as u64));
+        while self.thumb_textures.len() < self.doc.frame_count() {
+            self.thumb_textures.push(None);
+            self.thumb_versions.push(u64::MAX);
+        }
+        self.thumb_textures.truncate(self.doc.frame_count());
+        self.thumb_versions.truncate(self.doc.frame_count());
+        let version = self.frame_versions[index];
+        if self.thumb_versions[index] == version && self.thumb_textures[index].is_some() {
+            return self.thumb_textures[index].as_ref().map(|t| t.id());
+        }
+        const THUMB: usize = 32;
+        let frame = &self.doc.frames[index];
+        let mut pixels = vec![0u8; THUMB * THUMB * 4];
+        for y in 0..THUMB {
+            for x in 0..THUMB {
+                let sx = (x * tft::TFT_SIZE / THUMB).min(tft::TFT_SIZE - 1);
+                let sy = (y * tft::TFT_SIZE / THUMB).min(tft::TFT_SIZE - 1);
+                let src = (sy * tft::TFT_SIZE + sx) * 4;
+                let dst = (y * THUMB + x) * 4;
+                pixels[dst..dst + 4].copy_from_slice(&frame.rgba[src..src + 4]);
+            }
+        }
+        let image = egui::ColorImage::from_rgba_unmultiplied([THUMB, THUMB], &pixels);
+        self.thumb_textures[index] = Some(ctx.load_texture(
+            format!("tft_thumb_{index}"),
+            image,
+            egui::TextureOptions::NEAREST,
+        ));
+        self.thumb_versions[index] = version;
+        self.thumb_textures[index].as_ref().map(|t| t.id())
     }
 
     pub fn load(&mut self, path: &str, ctx: &egui::Context) {
         self.path_input = path.to_owned();
         self.error = None;
         self.source = None;
-        self.processed = None;
         self.source_frames = 0;
-        self.texture = None;
-        self.texture_frame = None;
         if path.trim().is_empty() {
             self.error = Some("Nie wybrano pliku.".to_owned());
             return;
@@ -256,12 +353,20 @@ impl TftState {
             Ok(frames) => {
                 self.source_frames = frames.len();
                 self.frame_limit = self.frame_limit.min(frames.len()).max(1);
+                self.doc = tft::TftDocument::from_raw(&frames, self.options());
                 self.source = Some(frames);
                 self.frame_index = 0;
+                self.last_frame_at = Instant::now();
                 self.playing = self.source_frames > 1;
-                self.reprocess(ctx);
+                self.mode_preview = false;
+                self.reset_caches();
+                let _ = ctx;
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => {
+                self.doc = tft::TftDocument::blank_document();
+                self.error = Some(error);
+                self.reset_caches();
+            }
         }
     }
 }
@@ -353,6 +458,9 @@ pub struct GuiApp {
     pub macro_event_delay: u32,
     // RGB per-key paint mode
     pub paint_per_key: bool,
+    // Lighting reactive preview pulse
+    pub preview_pulse_origin: (f32, f32),
+    pub preview_pulse_started: Option<Instant>,
     // Profile UI inputs
     pub new_profile_name: String,
     pub io_path: String,
@@ -461,6 +569,8 @@ impl GuiApp {
             macro_event_key: String::new(),
             macro_event_delay: 20,
             paint_per_key: false,
+            preview_pulse_origin: (0.5, 0.45),
+            preview_pulse_started: None,
             new_profile_name: String::new(),
             io_path: String::new(),
         };
@@ -623,11 +733,10 @@ impl GuiApp {
         self.selected_macro = None;
         let last_image = self.profile.config.tft.last_image.clone();
         self.tft.path_input = last_image.clone();
-        if !last_image.trim().is_empty() {
-            // Texture refresh happens lazily; reloading immediately is safe.
-            self.tft.source = None;
-            self.tft.texture = None;
-        }
+        self.tft.source = None;
+        self.tft.doc = tft::TftDocument::blank_document();
+        self.tft.error = None;
+        self.tft.reset_caches();
         self.set_status(format!("Przełączono profil: {name}"));
     }
 
@@ -824,6 +933,111 @@ impl GuiApp {
             self.profile.config.direction,
         );
         self.send_frames(&frames, "Podświetlenie");
+    }
+
+    pub fn upload_tft_to_keyboard(&mut self) {
+        let blob = match self.tft.doc.build_upload_blob() {
+            Ok(blob) => blob,
+            Err(error) => {
+                self.set_error(format!("TFT: {error}"));
+                return;
+            }
+        };
+        let slot = self
+            .profile
+            .config
+            .tft
+            .slot
+            .clamp(1, protocol::TFT_SLOT_MAX);
+        let chunks = match protocol::screen_upload_chunks(&blob) {
+            Ok(chunks) => chunks,
+            Err(error) => {
+                self.set_error(format!("TFT: {error}"));
+                return;
+            }
+        };
+        let chunk_count = chunks.len() as u16;
+        let preamble = protocol::screen_upload_preamble(slot, chunk_count);
+        if self.dry_run {
+            let mut dump = crate::apply::frame_dump(&preamble);
+            dump.push_str(&format!(
+                "# TFT output reports: {} x 4097 B ({} B blob)\n# first chunk: {}\n",
+                chunks.len(),
+                blob.len(),
+                protocol::hex_string(&chunks[0][..32])
+            ));
+            self.last_dump = Some(dump);
+            self.set_status(format!(
+                "Dry-run: TFT slot {slot} — {} chunków ({} B), nic nie wysłano.",
+                chunks.len(),
+                blob.len()
+            ));
+            return;
+        }
+        let api = match device::api() {
+            Ok(api) => api,
+            Err(error) => {
+                self.set_error(error);
+                return;
+            }
+        };
+        let interfaces = device::find_interfaces(&api);
+        self.interfaces = interfaces.clone();
+        let selected_path = self.selected_device_path.clone();
+        let hid = match selected_path.as_deref() {
+            Some(path) => device::open_path(&api, path),
+            None => match device::select_control(&interfaces) {
+                Some(interface) => device::open_interface(&api, interface),
+                None => Err(
+                    "nie wykryto interfejsu Ajazz AK820 Pro (sprawdź kabel i regułę udev)"
+                        .to_owned(),
+                ),
+            },
+        };
+        let hid = match hid {
+            Ok(hid) => hid,
+            Err(error) => {
+                self.set_error(format!("TFT: {error}"));
+                return;
+            }
+        };
+        let Some(screen) = device::select_screen(&interfaces) else {
+            self.set_error("TFT: nie znaleziono kolekcji ekranu (0xFF68/0xFF67).");
+            return;
+        };
+        let screen_path = screen.path_display();
+        match device::send_screen_upload(&hid, &screen_path, slot, &blob) {
+            Ok(written) => self.set_status(format!(
+                "TFT: wysłano slot {slot}, {written} chunków ({} B).",
+                blob.len()
+            )),
+            Err(error) => self.set_error(format!("TFT: błąd — {error}")),
+        }
+    }
+
+    pub fn save_tft_gif(&mut self) {
+        let dir = self.config_dir.join("tft");
+        let path = dir.join("saved.gif");
+        match self.tft.doc.export_gif(&path) {
+            Ok(()) => {
+                self.tft.saved_gif_path = path.display().to_string();
+                self.set_status(format!("Zapisano GIF: {}", path.display()));
+            }
+            Err(error) => self.set_error(format!("Zapis GIF: {error}")),
+        }
+    }
+
+    pub fn export_tft_gif(&mut self) {
+        let input = if self.tft.export_path.trim().is_empty() {
+            "~/ak820-tft-export.gif"
+        } else {
+            self.tft.export_path.trim()
+        };
+        let path = expand_path(input);
+        match self.tft.doc.export_gif(&path) {
+            Ok(()) => self.set_status(format!("Wyeksportowano GIF: {}", path.display())),
+            Err(error) => self.set_error(format!("Eksport GIF: {error}")),
+        }
     }
 
     pub fn enable_timer(&mut self) {
@@ -1035,13 +1249,6 @@ impl GuiApp {
         let events = self.tray.shared.take_events();
         for event in events {
             match event {
-                TrayEvent::ToggleWindow => {
-                    if self.hidden {
-                        self.show_window(ctx);
-                    } else {
-                        self.hide_window(ctx);
-                    }
-                }
                 TrayEvent::ShowWindow => self.show_window(ctx),
                 TrayEvent::SyncTime => self.sync_time_now(),
                 TrayEvent::SelectProfile(name) => self.switch_profile(&name),
@@ -1227,6 +1434,7 @@ impl eframe::App for GuiApp {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| match self.tab {
                         Tab::Overview => self.tab_overview(ui),
                         Tab::Lighting => self.tab_lighting(ui),

@@ -1,12 +1,21 @@
 //! HID discovery and report sending on top of `hidapi`.
 
 use std::ffi::CString;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::thread;
 use std::time::Duration;
 
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 
-use crate::protocol::{wire, Frame, PRODUCT_IDS, REPORT_DELAY_MS, REPORT_ID, VENDOR_ID, WIRE_LEN};
+use crate::protocol::{
+    screen_upload_chunks, screen_upload_commit, screen_upload_preamble, wire, Frame, PRODUCT_IDS,
+    REPORT_DELAY_MS, REPORT_ID, SCREEN_REPORT_LEN, VENDOR_ID, WIRE_LEN,
+};
+
+/// Delay used between consecutive 4097-byte TFT output reports (observed
+/// 145–152 ms gaps in the captured PNG/GIF uploads).
+pub const TFT_CHUNK_DELAY_MS: u64 = 150;
 
 /// Vendor usage pages exposed by the AK820 Pro HID collections.
 pub const USAGE_PAGE_CONTROL: u16 = 0xff13;
@@ -70,6 +79,15 @@ pub fn select_control(interfaces: &[Interface]) -> Option<&Interface> {
         .or_else(|| interfaces.first())
 }
 
+/// Picks the screen collection that accepts 4097-byte output reports
+/// (`usage_page 0xFF68`, alternate `0xFF67`).
+pub fn select_screen(interfaces: &[Interface]) -> Option<&Interface> {
+    interfaces
+        .iter()
+        .find(|i| i.usage_page == USAGE_PAGE_SCREEN)
+        .or_else(|| interfaces.iter().find(|i| i.usage_page == 0xff67))
+}
+
 pub fn open_interface(api: &HidApi, interface: &Interface) -> Result<HidDevice, String> {
     api.open_path(&interface.path).map_err(|e| {
         format!(
@@ -112,4 +130,47 @@ pub fn send_sequence(device: &HidDevice, frames: &[Frame]) -> Result<(), String>
         send_frame(device, frame)?;
     }
     Ok(())
+}
+
+/// Writes one 4097-byte screen output report (report ID `0x00` + 4096-byte
+/// chunk) to the screen collection's hidraw node, matching the vendor
+/// application's `WriteFile` on handle `0xb7c`.
+pub fn write_screen_report(path: &str, report: &[u8]) -> Result<(), String> {
+    if report.len() != SCREEN_REPORT_LEN {
+        return Err(format!(
+            "raport ekranu musi mieć {SCREEN_REPORT_LEN} B (otrzymano {})",
+            report.len()
+        ));
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|e| format!("nie można otworzyć kolekcji ekranu {path}: {e}"))?;
+    file.write_all(report)
+        .map_err(|e| format!("zapis raportu ekranu do {path} nie powiódł się: {e}"))
+}
+
+/// Performs the confirmed TFT upload transaction: `04 18 -> 04 72` on the
+/// control collection, N × 4097-byte output reports on the screen collection
+/// and the final `04 02` commit. Returns the number of chunks written.
+pub fn send_screen_upload(
+    control: &HidDevice,
+    screen_path: &str,
+    slot: u8,
+    blob: &[u8],
+) -> Result<usize, String> {
+    let chunks = screen_upload_chunks(blob)?;
+    let chunk_count = chunks.len() as u16;
+    for frame in screen_upload_preamble(slot, chunk_count) {
+        send_frame(control, &frame)?;
+    }
+    for (index, chunk) in chunks.iter().enumerate() {
+        if index > 0 {
+            thread::sleep(Duration::from_millis(TFT_CHUNK_DELAY_MS));
+        }
+        write_screen_report(screen_path, chunk)?;
+    }
+    thread::sleep(Duration::from_millis(TFT_CHUNK_DELAY_MS));
+    send_frame(control, &screen_upload_commit())?;
+    Ok(chunks.len())
 }

@@ -44,6 +44,10 @@ pub const OP_REALTIME_BEGIN: u8 = 0x20;
 pub const OP_REALTIME_FRAME: u8 = 0x01;
 /// Screen/TFT image upload begin (`04 72`).
 pub const OP_SCREEN_UPLOAD: u8 = 0x72;
+/// Size of one screen output report: leading report ID plus 4096-byte chunk.
+pub const SCREEN_REPORT_LEN: usize = 4097;
+/// Payload bytes carried by one screen output report (PROTOCOL.md §5).
+pub const SCREEN_CHUNK_LEN: usize = 4096;
 
 /// Built-in lighting effect IDs (vendor mode table, 0..=19).
 pub const LIGHT_MODE_OFF: u8 = 0;
@@ -78,6 +82,183 @@ pub const LIGHT_SPEED_MAX: u8 = 5;
 pub const LIGHT_DIRECTION_MAX: u8 = 3;
 /// Maximum screen slot accepted by `rgb-keyboard.xml` (`gif_maxframes`).
 pub const TFT_SLOT_MAX: u8 = 140;
+
+/// Sleep Time dropdown option byte (`payload[6]` of the settings data frame).
+/// Captured: 1 -> 1 min, 2 -> 5 min. `0` (no sleep) and `3` (30 min) follow the
+/// same dropdown order from the vendor UI.
+pub const SLEEP_OPTION_OFF: u8 = 0;
+pub const SLEEP_OPTION_1_MIN: u8 = 1;
+pub const SLEEP_OPTION_5_MIN: u8 = 2;
+pub const SLEEP_OPTION_30_MIN: u8 = 3;
+/// Key Response Time / debounce level (`payload[8]`), vendor range 1..=5.
+pub const KEY_RESPONSE_MIN: u8 = 1;
+pub const KEY_RESPONSE_MAX: u8 = 5;
+
+/// Per-key RGB block count (`04 20` `payload[8]`) and table geometry.
+pub const PER_KEY_BLOCKS: u8 = 8;
+pub const PER_KEY_RECORDS: usize = 128;
+pub const PER_KEY_TABLE_LEN: usize = PER_KEY_BLOCKS as usize * PAYLOAD_LEN;
+
+/// Captured LED-slot order of the AK820 Pro per-key table. Each non-zero byte
+/// is the vendor `light_index` (from `rgb-keyboard.xml`); 81 keys occupy the
+/// first 81 records and the remaining slots stay zero.
+pub const PER_KEY_LAYOUT: [u8; PER_KEY_RECORDS] = [
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x77, 0x13, 0x14,
+    0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x67, 0x75, 0x25, 0x26, 0x27,
+    0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x43, 0x76, 0x37, 0x38, 0x39, 0x3a,
+    0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x55, 0x79, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e,
+    0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x65, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x62, 0x63, 0x64,
+    0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+
+/// Maps the GUI key id to the vendor `light_index` (0 when the key has no LED
+/// entry in the captured per-key table, e.g. knob/TFT/PrtSc).
+pub fn gui_key_light_index(key_id: &str) -> Option<u8> {
+    let index = match key_id {
+        "esc" => 1,
+        "f1" => 2,
+        "f2" => 3,
+        "f3" => 4,
+        "f4" => 5,
+        "f5" => 6,
+        "f6" => 7,
+        "f7" => 8,
+        "f8" => 9,
+        "f9" => 10,
+        "f10" => 11,
+        "f11" => 12,
+        "f12" => 13,
+        "del" => 119,
+        "grave" => 19,
+        "1" => 20,
+        "2" => 21,
+        "3" => 22,
+        "4" => 23,
+        "5" => 24,
+        "6" => 25,
+        "7" => 26,
+        "8" => 27,
+        "9" => 28,
+        "0" => 29,
+        "minus" => 30,
+        "equal" => 31,
+        "backspace" => 103,
+        "home" => 117,
+        "tab" => 37,
+        "q" => 38,
+        "w" => 39,
+        "e" => 40,
+        "r" => 41,
+        "t" => 42,
+        "y" => 43,
+        "u" => 44,
+        "i" => 45,
+        "o" => 46,
+        "p" => 47,
+        "leftbracket" => 48,
+        "rightbracket" => 49,
+        "backslash" => 67,
+        "pageup" => 118,
+        "capslock" => 55,
+        "a" => 56,
+        "s" => 57,
+        "d" => 58,
+        "f" => 59,
+        "g" => 60,
+        "h" => 61,
+        "j" => 62,
+        "k" => 63,
+        "l" => 64,
+        "semicolon" => 65,
+        "apostrophe" => 66,
+        "enter" => 85,
+        "pagedown" => 121,
+        "shiftleft" => 73,
+        "z" => 74,
+        "x" => 75,
+        "c" => 76,
+        "v" => 77,
+        "b" => 78,
+        "n" => 79,
+        "m" => 80,
+        "comma" => 81,
+        "period" => 82,
+        "slash" => 83,
+        "shiftright" => 84,
+        "up" => 101,
+        "ctrlleft" => 91,
+        "win" => 92,
+        "altleft" => 93,
+        "space" => 94,
+        "altright" => 95,
+        "fn" => 96,
+        "ctrlright" => 98,
+        "left" => 99,
+        "down" => 100,
+        "right" => 102,
+        _ => return None,
+    };
+    Some(index)
+}
+
+/// Arrow direction choices used by the Lighting Direction control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectionArrow {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Lighting modes that expose the vendor "Lighting Direction" section.
+pub const LIGHT_MODES_WITH_DIRECTION: [u8; 5] = [10, 11, 12, 16, 18];
+
+pub fn light_mode_supports_direction(mode: u8) -> bool {
+    LIGHT_MODES_WITH_DIRECTION.contains(&mode)
+}
+
+/// `scrolling` (mode 10) uses ▲/▼; the remaining directional modes use ◀/▶.
+pub fn light_mode_direction_is_vertical(mode: u8) -> bool {
+    mode == 10
+}
+
+/// Default direction byte for a mode: down (0x03) for scrolling, right
+/// (0x00) for the horizontal directional modes.
+pub fn default_direction(mode: u8) -> u8 {
+    if light_mode_direction_is_vertical(mode) {
+        0x03
+    } else {
+        0x00
+    }
+}
+
+/// Maps an arrow to the direction byte confirmed in `ak820_direction_frames.txt`.
+pub fn direction_value(mode: u8, arrow: DirectionArrow) -> Option<u8> {
+    match (mode, arrow) {
+        (10, DirectionArrow::Up) => Some(0x02),
+        (10, DirectionArrow::Down) => Some(0x03),
+        (11 | 12 | 16 | 18, DirectionArrow::Left) => Some(0x01),
+        (11 | 12 | 16 | 18, DirectionArrow::Right) => Some(0x00),
+        _ => None,
+    }
+}
+
+/// Decodes the current direction byte into the arrow shown by the UI. Unknown
+/// bytes fall back to the mode default (down for scrolling, right otherwise).
+pub fn direction_arrow(mode: u8, direction: u8) -> Option<DirectionArrow> {
+    if !light_mode_supports_direction(mode) {
+        return None;
+    }
+    match (mode, direction) {
+        (10, 0x02) => Some(DirectionArrow::Up),
+        (10, _) => Some(DirectionArrow::Down),
+        (11 | 12 | 16 | 18, 0x01) => Some(DirectionArrow::Left),
+        (11 | 12 | 16 | 18, _) => Some(DirectionArrow::Right),
+        _ => None,
+    }
+}
 
 /// Human-readable effect name for an effect ID.
 pub fn light_mode_name(mode: u8) -> Option<&'static str> {
@@ -367,6 +548,130 @@ pub fn win_lock_sequence(enabled: bool) -> Vec<Frame> {
     ]
 }
 
+/// Builds the 4-frame power settings transaction captured for Sleep Time and
+/// Key Response Time (`04 18 -> 04 17(payload[2]=1,payload[8]=1) -> data ->
+/// 04 02`). The captured data frame always carries both fields:
+/// `payload[6]` = Sleep Time option (`1` = 1 min, `2` = 5 min) and
+/// `payload[8]` = Key Response Time level (`1`..=`5`). Tail `AA 55` at
+/// `payload[62..64]`.
+pub fn power_settings_sequence(sleep_option: u8, key_response_level: u8) -> Vec<Frame> {
+    let mut settings = command(OP_SETTINGS_WRITE);
+    settings[2] = 0x01;
+    settings[8] = 0x01;
+    let mut data = [0u8; PAYLOAD_LEN];
+    data[1] = 0x01;
+    data[6] = sleep_option;
+    data[8] = key_response_level;
+    data[62] = MAGIC_TAIL[0];
+    data[63] = MAGIC_TAIL[1];
+    vec![
+        Frame::new(command(OP_BEGIN), true),
+        Frame::new(settings, true),
+        Frame::new(data, true),
+        Frame::new(command(OP_COMMIT), true),
+    ]
+}
+
+/// Builds the `04 72` screen upload begin frame for one slot and chunk count.
+pub fn screen_upload_command(slot: u8, chunk_count: u16) -> [u8; PAYLOAD_LEN] {
+    let mut payload = command(OP_SCREEN_UPLOAD);
+    payload[2] = slot;
+    payload[8] = chunk_count as u8;
+    payload[9] = (chunk_count >> 8) as u8;
+    payload
+}
+
+/// Feature-report preamble of the confirmed TFT upload transaction:
+/// `04 18 -> 04 72(slot, chunk_count)`. The N × 4097-byte output reports are
+/// sent on the screen collection, followed by [`screen_upload_commit`].
+pub fn screen_upload_preamble(slot: u8, chunk_count: u16) -> Vec<Frame> {
+    vec![
+        Frame::new(command(OP_BEGIN), true),
+        Frame::new(screen_upload_command(slot, chunk_count), true),
+    ]
+}
+
+/// Final `04 02` feature report after all screen chunks (no `0xF0` save).
+pub fn screen_upload_commit() -> Frame {
+    Frame::new(command(OP_COMMIT), true)
+}
+
+/// Splits a padded TFT upload blob into 4097-byte screen output reports
+/// (`0x00` report ID + 4096-byte chunk). The blob length must be a non-zero
+/// multiple of 4096 bytes (as produced by `tft::build_blob`).
+pub fn screen_upload_chunks(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    if blob.is_empty() || !blob.len().is_multiple_of(SCREEN_CHUNK_LEN) {
+        return Err(format!(
+            "blob TFT musi być wielokrotnością {SCREEN_CHUNK_LEN} B (otrzymano {} B)",
+            blob.len()
+        ));
+    }
+    let chunks: Vec<Vec<u8>> = blob
+        .chunks(SCREEN_CHUNK_LEN)
+        .map(|chunk| {
+            let mut report = vec![0u8; SCREEN_REPORT_LEN];
+            report[0] = REPORT_ID;
+            report[1..].copy_from_slice(chunk);
+            report
+        })
+        .collect();
+    if chunks.len() > u16::MAX as usize {
+        return Err(format!("zbyt wiele chunków TFT: {}", chunks.len()));
+    }
+    Ok(chunks)
+}
+
+/// Scales an 8-bit colour channel into the per-key RGB table range. The
+/// capture showed `#FF` stored as `0xFE`; channels are scaled into `0..=254`.
+pub fn per_key_channel(value: u8) -> u8 {
+    ((u16::from(value) * 254 + 127) / 255) as u8
+}
+
+/// Builds the 512-byte per-key RGB table (8 × 64-byte blocks). Every record is
+/// `[light_index, r, g, b]` in the captured `PER_KEY_LAYOUT` slot order.
+/// Assignments map vendor `light_index` values to colours; unassigned keys
+/// keep `0,0,0` (matching the idle captured table).
+pub fn per_key_table(assignments: &[(u8, Rgb)]) -> Result<[u8; PER_KEY_TABLE_LEN], String> {
+    for &(index, _) in assignments {
+        if !PER_KEY_LAYOUT.contains(&index) {
+            return Err(format!(
+                "nieznany indeks LED per-key {index} (spoza 81-klawiszowego układu)"
+            ));
+        }
+    }
+    let mut table = [0u8; PER_KEY_TABLE_LEN];
+    for (slot, &light_index) in PER_KEY_LAYOUT.iter().enumerate() {
+        if light_index == 0 {
+            continue;
+        }
+        let base = slot * 4;
+        table[base] = light_index;
+        if let Some(&(_, rgb)) = assignments.iter().find(|(index, _)| *index == light_index) {
+            table[base + 1] = per_key_channel(rgb.r);
+            table[base + 2] = per_key_channel(rgb.g);
+            table[base + 3] = per_key_channel(rgb.b);
+        }
+    }
+    Ok(table)
+}
+
+/// Confirmed real-time per-key RGB transaction (PROTOCOL.md §7.4):
+/// `04 20(payload[8]=8) -> 8 × 64-byte table blocks -> 04 02`.
+pub fn per_key_rgb_sequence(assignments: &[(u8, Rgb)]) -> Result<Vec<Frame>, String> {
+    let table = per_key_table(assignments)?;
+    let mut begin = command(OP_REALTIME_BEGIN);
+    begin[8] = PER_KEY_BLOCKS;
+    let mut frames = Vec::with_capacity(PER_KEY_BLOCKS as usize + 2);
+    frames.push(Frame::new(begin, true));
+    for block in table.chunks(PAYLOAD_LEN) {
+        let mut payload = [0u8; PAYLOAD_LEN];
+        payload.copy_from_slice(block);
+        frames.push(Frame::new(payload, true));
+    }
+    frames.push(Frame::new(command(OP_COMMIT), true));
+    Ok(frames)
+}
+
 /// Formats a wire buffer as space-separated lowercase hex bytes.
 pub fn hex_string(bytes: &[u8]) -> String {
     bytes
@@ -597,6 +902,142 @@ mod tests {
         for (index, (frame, expected)) in seq.iter().zip(CAPTURED_KEYMAP_B).enumerate() {
             assert_eq!(wire_hex(frame), expected, "keymap frame {}", index + 1);
         }
+    }
+
+    #[test]
+    fn power_settings_sequence_matches_captured_sleep_and_key_response() {
+        // Captured Sleep Time 1 min with Key Response 1 Level.
+        let sleep_1min = power_settings_sequence(SLEEP_OPTION_1_MIN, 1);
+        assert_eq!(sleep_1min.len(), 4);
+        assert_eq!(&sleep_1min[0].payload[..2], &[0x04, OP_BEGIN]);
+        assert_eq!(&sleep_1min[1].payload[..2], &[0x04, OP_SETTINGS_WRITE]);
+        assert_eq!((sleep_1min[1].payload[2], sleep_1min[1].payload[8]), (1, 1));
+        assert_eq!(sleep_1min[2].payload[1], 1);
+        assert_eq!(sleep_1min[2].payload[6], 1);
+        assert_eq!(sleep_1min[2].payload[8], 1);
+        assert_eq!(&sleep_1min[2].payload[62..64], &[0xaa, 0x55]);
+        assert_eq!(&sleep_1min[3].payload[..2], &[0x04, OP_COMMIT]);
+
+        // Captured Sleep Time 5 min (keeps Key Response 1 Level).
+        let sleep_5min = power_settings_sequence(SLEEP_OPTION_5_MIN, 1);
+        assert_eq!(sleep_5min[2].payload[6], 2);
+        assert_eq!(sleep_5min[2].payload[8], 1);
+
+        // Captured Key Response 2 Level -> 1 Level with Sleep Time 5 min.
+        let key_resp_2 = power_settings_sequence(SLEEP_OPTION_5_MIN, 2);
+        assert_eq!(key_resp_2[2].payload[6], 2);
+        assert_eq!(key_resp_2[2].payload[8], 2);
+        let key_resp_1 = power_settings_sequence(SLEEP_OPTION_5_MIN, 1);
+        assert_eq!(key_resp_1[2].payload[8], 1);
+    }
+
+    #[test]
+    fn tft_upload_frames_match_captured_png_and_gif_headers() {
+        // Captured 22:28:18.028 PNG upload to slot 2: 9 chunks (0x09).
+        let png = screen_upload_command(2, 9);
+        assert_eq!(
+            wire_hex(&Frame::new(png, true)),
+            "0004720200000000000900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        );
+        // Captured 22:29:52.663 GIF upload to slot 3: 17 chunks (0x11).
+        let gif = screen_upload_command(3, 17);
+        assert_eq!(gif[2], 3);
+        assert_eq!(gif[8], 0x11);
+        let pre = screen_upload_preamble(2, 9);
+        assert_eq!(pre.len(), 2);
+        assert_eq!(&pre[0].payload[..2], &[0x04, OP_BEGIN]);
+        assert_eq!(&pre[1].payload[..2], &[0x04, OP_SCREEN_UPLOAD]);
+        assert_eq!(&screen_upload_commit().payload[..2], &[0x04, OP_COMMIT]);
+    }
+
+    #[test]
+    fn screen_upload_chunks_wrap_report_id_and_reject_bad_sizes() {
+        let mut blob = vec![0xffu8; 4096 * 2];
+        blob[0] = 1;
+        blob[1] = 25;
+        let chunks = screen_upload_chunks(&blob).unwrap();
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].len(), SCREEN_REPORT_LEN);
+        assert_eq!(chunks[0][0], 0x00);
+        assert_eq!(&chunks[0][1..3], &[1, 25]);
+        assert!(screen_upload_chunks(&[1, 2, 3]).is_err());
+        assert!(screen_upload_chunks(&[]).is_err());
+    }
+
+    #[test]
+    fn per_key_table_matches_captured_layout_and_esc_red_colour() {
+        let initial = per_key_table(&[]).unwrap();
+        assert_eq!(initial.len(), 512);
+        // Captured initial table begins 01 00 00 00 02 00 00 00 03 ...
+        assert_eq!(&initial[..8], &[1, 0, 0, 0, 2, 0, 0, 0]);
+        // Captured Esc #FF0000: first record 01 fe 00 00.
+        let red = per_key_table(&[(1, Rgb { r: 255, g: 0, b: 0 })]).unwrap();
+        assert_eq!(&red[..4], &[0x01, 0xfe, 0x00, 0x00]);
+        // Captured Esc #00FF00 / #0000FF.
+        let green = per_key_table(&[(1, Rgb { r: 0, g: 255, b: 0 })]).unwrap();
+        assert_eq!(&green[..4], &[0x01, 0x00, 0xfe, 0x00]);
+        let blue = per_key_table(&[(1, Rgb { r: 0, g: 0, b: 255 })]).unwrap();
+        assert_eq!(&blue[..4], &[0x01, 0x00, 0x00, 0xfe]);
+        // Captured key A = light_index 0x38 at record 45 (byte offset 180).
+        let a_red = per_key_table(&[(0x38, Rgb { r: 255, g: 0, b: 0 })]).unwrap();
+        assert_eq!(&a_red[180..184], &[0x38, 0xfe, 0x00, 0x00]);
+        assert!(per_key_table(&[(0xff, Rgb { r: 1, g: 2, b: 3 })]).is_err());
+    }
+
+    #[test]
+    fn per_key_sequence_has_loop_envelope_from_capture() {
+        let frames = per_key_rgb_sequence(&[(0x38, Rgb { r: 255, g: 0, b: 0 })]).unwrap();
+        assert_eq!(frames.len(), 10);
+        assert_eq!(&frames[0].payload[..2], &[0x04, OP_REALTIME_BEGIN]);
+        assert_eq!(frames[0].payload[8], 0x08);
+        // Key A = light_index 0x38 sits in block 2, record 13 (offset 52).
+        assert_eq!(frames[3].payload[52..56], [0x38, 0xfe, 0x00, 0x00]);
+        assert!(frames[1..9].iter().all(|f| f.payload.len() == 64));
+        assert_eq!(&frames[9].payload[..2], &[0x04, OP_COMMIT]);
+    }
+
+    #[test]
+    fn gui_key_indices_cover_all_led_keys() {
+        let mut indices: Vec<u8> = crate::model::all_key_ids()
+            .into_iter()
+            .filter_map(gui_key_light_index)
+            .collect();
+        indices.sort_unstable();
+        let mut layout: Vec<u8> = PER_KEY_LAYOUT
+            .into_iter()
+            .filter(|&index| index != 0)
+            .collect();
+        layout.sort_unstable();
+        assert_eq!(indices, layout);
+        assert_eq!(indices.len(), 81);
+        assert_eq!(gui_key_light_index("knob"), None);
+        assert_eq!(gui_key_light_index("tft"), None);
+        assert_eq!(gui_key_light_index("prtsc"), None);
+    }
+
+    #[test]
+    fn direction_mapping_matches_captured_frames() {
+        assert!(light_mode_supports_direction(10));
+        assert!(light_mode_supports_direction(11));
+        assert!(light_mode_supports_direction(12));
+        assert!(light_mode_supports_direction(16));
+        assert!(light_mode_supports_direction(18));
+        assert!(!light_mode_supports_direction(1));
+        assert!(!light_mode_supports_direction(13));
+        assert!(!light_mode_supports_direction(15));
+        assert_eq!(direction_value(10, DirectionArrow::Up), Some(0x02));
+        assert_eq!(direction_value(10, DirectionArrow::Down), Some(0x03));
+        assert_eq!(direction_value(10, DirectionArrow::Left), None);
+        for mode in [11, 12, 16, 18] {
+            assert_eq!(direction_value(mode, DirectionArrow::Left), Some(0x01));
+            assert_eq!(direction_value(mode, DirectionArrow::Right), Some(0x00));
+            assert_eq!(direction_value(mode, DirectionArrow::Up), None);
+        }
+        assert_eq!(direction_arrow(10, 0x02), Some(DirectionArrow::Up));
+        assert_eq!(direction_arrow(10, 0x03), Some(DirectionArrow::Down));
+        assert_eq!(direction_arrow(11, 0x01), Some(DirectionArrow::Left));
+        assert_eq!(direction_arrow(11, 0x00), Some(DirectionArrow::Right));
+        assert_eq!(direction_arrow(1, 0), None);
     }
 
     #[test]
