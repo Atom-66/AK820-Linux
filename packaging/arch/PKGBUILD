@@ -1,7 +1,7 @@
 # Maintainer: Atom-66 <wojtekkrawiec66@gmail.com>
 # Binary package assembled from the verified release tarball built in CI.
 pkgname=ak820-linux
-pkgver=0.7.0
+pkgver=0.7.1
 pkgrel=1
 pkgdesc="AK820-Linux: native GUI + CLI for Ajazz AK820 Pro backlight, TFT clock and systemd sync"
 arch=('x86_64')

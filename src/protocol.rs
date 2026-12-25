@@ -829,6 +829,46 @@ mod tests {
     }
 
     #[test]
+    fn light_mode_table_matches_report_numbers_and_wire_ids() {
+        // Names/numbers from REPORT.md §3 (00 off from vendor list,
+        // 01 static .. 19 shuttle). The index is also the mode byte sent in
+        // light_payload(payload[0]); no off-by-one or mislabeled mode.
+        const EXPECTED: [&str; 20] = [
+            "off",
+            "static",
+            "singleon",
+            "singleoff",
+            "glittering",
+            "falling",
+            "colourful",
+            "breath",
+            "spectrum",
+            "outward",
+            "scrolling",
+            "rolling",
+            "rotating",
+            "explode",
+            "launch",
+            "ripples",
+            "flowing",
+            "pulsating",
+            "tilt",
+            "shuttle",
+        ];
+        assert_eq!(LIGHT_MODES, EXPECTED);
+        for (index, name) in EXPECTED.iter().enumerate() {
+            let id = index as u8;
+            assert_eq!(light_mode_name(id), Some(*name));
+            let seq = lighting_sequence(id, Rgb { r: 1, g: 2, b: 3 }, 1, 5, 3, 0);
+            assert_eq!(
+                seq[2].payload[0], id,
+                "wire mode byte for {index:02} {name}"
+            );
+        }
+        assert_eq!(light_mode_name(20), None);
+    }
+
+    #[test]
     fn light_payload_omits_colour_when_effect_is_off() {
         let p = light_payload(0, Rgb { r: 1, g: 2, b: 3 }, 0, 5, 3, 0);
         assert_eq!(p[0], 0);

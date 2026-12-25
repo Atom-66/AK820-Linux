@@ -5,6 +5,32 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-25
+
+### Fixed
+
+- Closing the window with `X` now actually hides to the system tray on Wayland
+  desktops by selecting winit's X11/XWayland backend when `DISPLAY` is present
+  (`winit`'s Wayland `Window::set_visible` is a no-op); restore sends
+  `Visible(true)`, `Minimized(false)` and a repeated `Focus`, matching
+  `lx-hub-next`'s `window.hide()`/`show()`/`unminimize()`/`set_focus()` flow.
+- The tray handle reports real availability (SNI watcher required, spawn
+  success checked). When the tray is unavailable or the window backend cannot
+  hide, `X` closes the application normally instead of blocking silently, and
+  `--minimized` falls back to a visible window.
+- `GET_FEATURE` polling is fully gated: it runs only while the window is
+  visible, not minimized/occluded and the `Lighting` or `Per-Key RGB` tab is
+  open. Hiding to tray, minimizing or switching tabs releases the HID handle
+  and issues zero requests; polling resumes on restore. A `requests` counter
+  and `AK820_LIVE_DEBUG=1` transition log were added.
+- Lighting layout changed to two columns: effect modes on the left, and on the
+  right the wide live keyboard preview with the `Parameters` panel directly
+  beneath it (controls left, colour picker right), so nothing is clipped at
+  1260×840.
+- Verified the 00..19 effect numbering/labels against `REPORT.md` and captured
+  HID frames; added a test that checks every UI mode id is the byte sent in the
+  lighting payload.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

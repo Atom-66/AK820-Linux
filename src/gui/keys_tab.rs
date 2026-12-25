@@ -447,6 +447,7 @@ impl GuiApp {
                 interactive: true,
                 screen_texture: None,
                 screen_text: "TFT",
+                max_key_height: 34.0,
             };
             let interaction = keyboard::show(ui, &render);
             if let Some(key) = interaction.clicked {

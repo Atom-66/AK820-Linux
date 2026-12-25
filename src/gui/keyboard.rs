@@ -30,6 +30,8 @@ pub struct KeyboardRender<'a> {
     pub screen_texture: Option<egui::TextureId>,
     /// Text shown on the TFT tile (e.g. current clock or "TFT").
     pub screen_text: &'a str,
+    /// Maximum key height in points (compact layouts can lower this).
+    pub max_key_height: f32,
 }
 
 #[derive(Default)]
@@ -165,7 +167,7 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
             let inner_width = ui.available_width().max(360.0);
             let unit = ((inner_width - gap * (KEYBOARD_UNITS - 1.0)) / KEYBOARD_UNITS).max(14.0);
             // Near-square keycaps keep the board readable and proportional.
-            let height = (unit * 0.98).clamp(18.0, 34.0);
+            let height = (unit * 0.98).clamp(18.0, render.max_key_height.max(18.0));
             let frame_height = frame_height_units * height + (KEY_ROWS.len() - 1) as f32 * row_gap;
             let total_width = unit * KEYBOARD_UNITS + gap * (KEYBOARD_UNITS - 1.0);
             let sense = if render.interactive {

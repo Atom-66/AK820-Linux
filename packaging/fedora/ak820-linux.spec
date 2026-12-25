@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.0
+Version:        0.7.1
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,13 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.1-1
+- Fix close button (X) to hide to the system tray on X11 and Wayland desktops via
+  the X11/XWayland backend; close normally when the tray or hide backend is unavailable.
+- Poll GET_FEATURE only while the visible window has Lighting or Per-Key RGB open;
+  stop HID polling completely when hidden, minimized, occluded or on other tabs.
+- Move Lighting Parameters directly below the wide keyboard preview in a 2-column layout
+  that fits 1260x840 with nothing clipped; verify mode numbering 00..19 against REPORT.md.
 * Fri Dec 25 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.0-1
 - Final UI/UX polish: readable white-on-orange contrast, fully contained Lighting
   parameters panel, standalone round knob and clearer TFT tile/keyboard proportions,

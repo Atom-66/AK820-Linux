@@ -373,10 +373,9 @@ impl GuiApp {
         let empty_selected = BTreeSet::new();
 
         let available = ui.available_width();
-        let left_w = 200.0;
-        let right_w = 300.0;
+        let left_w = 205.0;
         let gap = 10.0;
-        let center_w = (available - left_w - right_w - gap * 2.0).max(380.0);
+        let right_w = (available - left_w - gap).max(420.0);
 
         let mut new_mode: Option<u8> = None;
         let mut apply = false;
@@ -406,11 +405,11 @@ impl GuiApp {
                 });
             });
             ui.add_space(gap);
-            // ----- Centre: live keyboard preview -----
+            // ----- Right: wide live preview, then Parameters below it -----
             ui.vertical(|ui| {
-                ui.set_width(center_w);
-                ui.set_max_width(center_w);
-                ui.set_width(center_w);
+                ui.set_width(right_w);
+                ui.set_max_width(right_w);
+                ui.set_width(right_w);
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         section_title(ui, tr!(lang, "Live preview"));
@@ -436,6 +435,7 @@ impl GuiApp {
                         interactive: reactive && live.is_none(),
                         screen_texture: None,
                         screen_text: &clock_text,
+                        max_key_height: 28.0,
                     };
                     let interaction = keyboard::show(ui, &render);
                     if let Some(key) = interaction.clicked {
@@ -479,207 +479,251 @@ impl GuiApp {
                         },
                     );
                 });
-            });
-            ui.add_space(gap);
-            // ----- Right: parameters (fits 1260x840 with padding) -----
-            ui.vertical(|ui| {
-                ui.set_width(right_w);
-                ui.set_max_width(right_w);
-                ui.set_width(right_w);
+                ui.add_space(gap);
+                // ----- Parameters directly under the keyboard preview -----
                 card(ui, |ui| {
                     section_title(ui, tr!(lang, "Parameters"));
-                    ui.add_space(5.0);
-                    ui.label(
-                        RichText::new(trf!(
-                            lang,
-                            "Effect: {} — {}",
-                            format!("{:02}", self.profile.config.rgb_mode),
-                            tr!(lang, lighting::mode_name(self.profile.config.rgb_mode))
-                        ))
-                        .size(12.5)
-                        .color(TEXT),
-                    );
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.set_width(ui.available_width());
-                        ui.add_sized(
-                            [64.0, 20.0],
-                            egui::Label::new(
-                                RichText::new(tr!(lang, "Brightness"))
-                                    .size(12.0)
-                                    .color(MUTED),
-                            ),
-                        );
-                        let slider_w = (ui.available_width() - 46.0).max(84.0);
-                        modern_slider_u8(
-                            ui,
-                            &mut self.profile.config.brightness,
-                            0..=5,
-                            slider_w,
-                        );
-                        slider_value(
-                            ui,
-                            format!("{}/5", self.profile.config.brightness),
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.set_width(ui.available_width());
-                        ui.add_sized(
-                            [64.0, 20.0],
-                            egui::Label::new(
-                                RichText::new(tr!(lang, "Speed")).size(12.0).color(MUTED),
-                            ),
-                        );
-                        let slider_w = (ui.available_width() - 46.0).max(84.0);
-                        let mut speed_value = self.profile.config.speed.clamp(1, 5);
-                        if modern_slider_u8(ui, &mut speed_value, 1..=5, slider_w).changed() {
-                            self.profile.config.speed = speed_value;
-                        }
-                        slider_value(ui, format!("{}/5", speed_value));
-                    });
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(tr!(lang, "Colour mode"))
-                            .size(12.0)
-                            .color(MUTED),
-                    );
-                    ui.horizontal(|ui| {
-                        if chip(ui, tr!(lang, "Colorful (RGB)"), color_mode == 1).clicked() {
-                            color_mode_click = Some(1);
-                        }
-                        ui.add_enabled_ui(supports_single, |ui| {
-                            if chip(ui, tr!(lang, "Single color"), color_mode == 0).clicked() {
-                                color_mode_click = Some(0);
-                            }
-                        });
-                    });
-                    if supports_single {
-                        if color_mode == 1 {
-                            muted_label(
-                                ui,
-                                tr!(lang, "Colorful uses the multi-colour palette of the effect."),
-                            );
-                        }
-                    } else {
-                        muted_label(
-                            ui,
-                            tr!(
-                                lang,
-                                "This effect only supports Colorful (RGB). Single color is unavailable."
-                            ),
-                        );
-                    }
-                    ui.add_space(4.0);
+                    let params_w = ui.available_width();
+                    let inner_gap = 18.0;
+                    let picker_w = (params_w * 0.4).clamp(230.0, 270.0);
+                    let controls_w = (params_w - inner_gap - picker_w).max(260.0);
                     let mut rgb = base;
                     let mut hsv = self.lighting_hsv;
                     let mut hex = self.lighting_hex.clone();
                     let mut recent = std::mem::take(&mut self.lighting_recent);
-                    let changed =
-                        full_picker(ui, lang, &mut rgb, &mut hsv, &mut hex, &mut recent);
+                    let mut picker_changed = false;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        // Left: effect info, sliders, colour mode, direction, actions.
+                        ui.vertical(|ui| {
+                            ui.set_width(controls_w);
+                            ui.set_max_width(controls_w);
+                            ui.set_width(controls_w);
+                            ui.label(
+                                RichText::new(trf!(
+                                    lang,
+                                    "Effect: {} — {}",
+                                    format!("{:02}", self.profile.config.rgb_mode),
+                                    tr!(lang, lighting::mode_name(self.profile.config.rgb_mode))
+                                ))
+                                .size(12.5)
+                                .color(TEXT),
+                            );
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add_sized(
+                                    [70.0, 20.0],
+                                    egui::Label::new(
+                                        RichText::new(tr!(lang, "Brightness"))
+                                            .size(12.0)
+                                            .color(MUTED),
+                                    ),
+                                );
+                                let slider_w = (ui.available_width() - 44.0).max(110.0);
+                                modern_slider_u8(
+                                    ui,
+                                    &mut self.profile.config.brightness,
+                                    0..=5,
+                                    slider_w,
+                                );
+                                slider_value(
+                                    ui,
+                                    format!("{}/5", self.profile.config.brightness),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add_sized(
+                                    [70.0, 20.0],
+                                    egui::Label::new(
+                                        RichText::new(tr!(lang, "Speed"))
+                                            .size(12.0)
+                                            .color(MUTED),
+                                    ),
+                                );
+                                let slider_w = (ui.available_width() - 44.0).max(110.0);
+                                let mut speed_value = self.profile.config.speed.clamp(1, 5);
+                                if modern_slider_u8(ui, &mut speed_value, 1..=5, slider_w)
+                                    .changed()
+                                {
+                                    self.profile.config.speed = speed_value;
+                                }
+                                slider_value(ui, format!("{}/5", speed_value));
+                            });
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(tr!(lang, "Colour mode"))
+                                    .size(12.0)
+                                    .color(MUTED),
+                            );
+                            ui.horizontal(|ui| {
+                                if chip(ui, tr!(lang, "Colorful (RGB)"), color_mode == 1).clicked()
+                                {
+                                    color_mode_click = Some(1);
+                                }
+                                ui.add_enabled_ui(supports_single, |ui| {
+                                    if chip(ui, tr!(lang, "Single color"), color_mode == 0)
+                                        .clicked()
+                                    {
+                                        color_mode_click = Some(0);
+                                    }
+                                });
+                            });
+                            if supports_single {
+                                if color_mode == 1 {
+                                    muted_label(
+                                        ui,
+                                        tr!(
+                                            lang,
+                                            "Colorful uses the multi-colour palette of the effect."
+                                        ),
+                                    );
+                                }
+                            } else {
+                                muted_label(
+                                    ui,
+                                    tr!(
+                                        lang,
+                                        "This effect only supports Colorful (RGB). Single color is unavailable."
+                                    ),
+                                );
+                            }
+                            if protocol::light_mode_supports_direction(mode) {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_sized(
+                                        [118.0, 20.0],
+                                        egui::Label::new(
+                                            RichText::new(tr!(lang, "Lighting Direction"))
+                                                .size(12.0)
+                                                .color(MUTED),
+                                        ),
+                                    );
+                                    let current_arrow = protocol::direction_arrow(
+                                        mode,
+                                        self.profile.config.direction,
+                                    );
+                                    let arrows: [(protocol::DirectionArrow, &str); 2] =
+                                        if protocol::light_mode_direction_is_vertical(mode) {
+                                            [
+                                                (protocol::DirectionArrow::Up, tr!(lang, "^ up")),
+                                                (
+                                                    protocol::DirectionArrow::Down,
+                                                    tr!(lang, "v down"),
+                                                ),
+                                            ]
+                                        } else {
+                                            [
+                                                (
+                                                    protocol::DirectionArrow::Left,
+                                                    tr!(lang, "< left"),
+                                                ),
+                                                (
+                                                    protocol::DirectionArrow::Right,
+                                                    tr!(lang, "> right"),
+                                                ),
+                                            ]
+                                        };
+                                    for (arrow, label) in arrows {
+                                        let selected = current_arrow == Some(arrow);
+                                        if chip(ui, label, selected).clicked() {
+                                            if let Some(byte) =
+                                                protocol::direction_value(mode, arrow)
+                                            {
+                                                self.profile.config.direction = byte;
+                                            }
+                                        }
+                                    }
+                                    slider_value(
+                                        ui,
+                                        format!("0x{:02x}", self.profile.config.direction),
+                                    );
+                                });
+                            }
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                if primary_button(ui, tr!(lang, "Apply lighting")).clicked() {
+                                    apply = true;
+                                }
+                                if secondary_button(ui, tr!(lang, "Save profile")).clicked() {
+                                    save_only = true;
+                                }
+                            });
+                            ui.add_space(2.0);
+                            egui::CollapsingHeader::new(tr!(
+                                lang,
+                                "Preview correction (WB + gamma)"
+                            ))
+                            .id_salt("lighting_preview_correction")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                if ui
+                                    .checkbox(
+                                        &mut self.settings.preview_corrected,
+                                        tr!(lang, "Show corrected preview"),
+                                    )
+                                    .changed()
+                                {
+                                    settings_changed = true;
+                                }
+                                let enabled = self.settings.preview_corrected;
+                                ui.add_enabled_ui(enabled, |ui| {
+                                    let corr = &mut self.settings.rgb_correction;
+                                    for (label, value, range) in [
+                                        (tr!(lang, "R gain"), &mut corr.r_gain, 0.2..=2.5f32),
+                                        (tr!(lang, "G gain"), &mut corr.g_gain, 0.2..=2.5f32),
+                                        (tr!(lang, "B gain"), &mut corr.b_gain, 0.2..=2.5f32),
+                                        (tr!(lang, "Gamma"), &mut corr.gamma, 0.3..=3.0f32),
+                                    ] {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(label).size(11.0).color(MUTED),
+                                            );
+                                            if modern_slider_f32(ui, value, range, 0.01, 130.0)
+                                                .changed()
+                                            {
+                                                settings_changed = true;
+                                            }
+                                            slider_value(ui, format!("{:.2}", value));
+                                        });
+                                    }
+                                });
+                                if secondary_button(ui, tr!(lang, "Reset correction")).clicked() {
+                                    self.settings.rgb_correction =
+                                        lighting::RgbCorrection::default();
+                                    self.settings.preview_corrected = false;
+                                    settings_changed = true;
+                                }
+                            });
+                            if self.settings.preview_corrected {
+                                muted_label(
+                                    ui,
+                                    tr!(
+                                        lang,
+                                        "SMD LED colour simulation — does not change HID frames."
+                                    ),
+                                );
+                            }
+                        });
+                        ui.add_space(inner_gap);
+                        // Right: colour picker (SV field, hue, RGB/HEX, swatches).
+                        ui.vertical(|ui| {
+                            ui.set_width(picker_w);
+                            ui.set_max_width(picker_w);
+                            ui.set_width(picker_w);
+                            picker_changed =
+                                full_picker(ui, lang, &mut rgb, &mut hsv, &mut hex, &mut recent);
+                        });
+                    });
                     self.lighting_recent = recent;
-                    if changed {
+                    if picker_changed {
                         self.profile.config.rgb_color =
                             super::color_picker::rgb_hex(rgb);
                         self.lighting_hsv = hsv;
                         self.lighting_hex = hex;
                         self.lighting_last_rgb = rgb;
-                    }
-                    if protocol::light_mode_supports_direction(mode) {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(tr!(lang, "Lighting Direction"))
-                                .size(12.0)
-                                .color(MUTED),
-                        );
-                        ui.horizontal(|ui| {
-                            let current_arrow =
-                                protocol::direction_arrow(mode, self.profile.config.direction);
-                            let arrows: [(protocol::DirectionArrow, &str); 2] =
-                                if protocol::light_mode_direction_is_vertical(mode) {
-                                    [
-                                        (protocol::DirectionArrow::Up, tr!(lang, "^ up")),
-                                        (protocol::DirectionArrow::Down, tr!(lang, "v down")),
-                                    ]
-                                } else {
-                                    [
-                                        (protocol::DirectionArrow::Left, tr!(lang, "< left")),
-                                        (protocol::DirectionArrow::Right, tr!(lang, "> right")),
-                                    ]
-                                };
-                            for (arrow, label) in arrows {
-                                let selected = current_arrow == Some(arrow);
-                                if chip(ui, label, selected).clicked() {
-                                    if let Some(byte) = protocol::direction_value(mode, arrow) {
-                                        self.profile.config.direction = byte;
-                                    }
-                                }
-                            }
-                            slider_value(
-                                ui,
-                                format!("0x{:02x}", self.profile.config.direction),
-                            );
-                        });
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if primary_button(ui, tr!(lang, "Apply lighting")).clicked() {
-                            apply = true;
-                        }
-                        if secondary_button(ui, tr!(lang, "Save profile")).clicked() {
-                            save_only = true;
-                        }
-                    });
-                    ui.add_space(4.0);
-                    egui::CollapsingHeader::new(tr!(
-                        lang,
-                        "Preview correction (WB + gamma)"
-                    ))
-                    .id_salt("lighting_preview_correction")
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        if ui
-                            .checkbox(
-                                &mut self.settings.preview_corrected,
-                                tr!(lang, "Show corrected preview"),
-                            )
-                            .changed()
-                        {
-                            settings_changed = true;
-                        }
-                        let enabled = self.settings.preview_corrected;
-                        ui.add_enabled_ui(enabled, |ui| {
-                            let corr = &mut self.settings.rgb_correction;
-                            for (label, value, range) in [
-                                (tr!(lang, "R gain"), &mut corr.r_gain, 0.2..=2.5f32),
-                                (tr!(lang, "G gain"), &mut corr.g_gain, 0.2..=2.5f32),
-                                (tr!(lang, "B gain"), &mut corr.b_gain, 0.2..=2.5f32),
-                                (tr!(lang, "Gamma"), &mut corr.gamma, 0.3..=3.0f32),
-                            ] {
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(label).size(11.0).color(MUTED));
-                                    if modern_slider_f32(ui, value, range, 0.01, 130.0)
-                                        .changed()
-                                    {
-                                        settings_changed = true;
-                                    }
-                                    slider_value(ui, format!("{:.2}", value));
-                                });
-                            }
-                        });
-                        if secondary_button(ui, tr!(lang, "Reset correction")).clicked() {
-                            self.settings.rgb_correction = lighting::RgbCorrection::default();
-                            self.settings.preview_corrected = false;
-                            settings_changed = true;
-                        }
-                    });
-                    if self.settings.preview_corrected {
-                        muted_label(
-                            ui,
-                            tr!(
-                                lang,
-                                "SMD LED colour simulation — does not change HID frames."
-                            ),
-                        );
                     }
                 });
             });

@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "ak820-linux"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "clap",
  "eframe",
@@ -47,6 +47,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "winit",
 ]
 
 [[package]]

@@ -44,6 +44,8 @@ pub struct LiveRgbState {
     pub cycle_mask: u16,
     pub cycles: u64,
     pub frames: u64,
+    /// Number of `GET_FEATURE` requests issued by the background poller.
+    pub requests: u64,
     pub last_update: Option<Instant>,
     pub error: Option<String>,
     pub device_path: Option<String>,
@@ -58,6 +60,7 @@ impl Default for LiveRgbState {
             cycle_mask: 0,
             cycles: 0,
             frames: 0,
+            requests: 0,
             last_update: None,
             error: None,
             device_path: None,
@@ -138,63 +141,149 @@ pub fn shared() -> SharedLive {
     Arc::new(Mutex::new(LiveRgbState::default()))
 }
 
+/// Idle wait while polling is fully disabled (window hidden/minimized or a
+/// non-RGB tab is open). The thread keeps sleeping without touching HID.
+const IDLE_INTERVAL_MS: u64 = 50;
+
+/// One `GET_FEATURE` poll step. `Entries`/`Invalid`/`Error` mean a request was
+/// actually issued; `NoDevice` means the poller stayed completely off the wire.
+pub enum PollReply {
+    Entries(Vec<(u8, [u8; 3])>),
+    Invalid,
+    NoDevice,
+    Error(String),
+}
+
+trait ColorSource {
+    fn poll(&mut self) -> PollReply;
+    fn release(&mut self) {}
+}
+
 /// Spawns the background poller. `pause` is raised while the GUI sends a
 /// command transaction so the read-back handshakes are not consumed by the
-/// poller. `stop` ends the thread on exit.
-pub fn spawn(shared: SharedLive, pause: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
+/// poller. `active` is raised only while the window is visible and an RGB
+/// preview tab is open; while it is false the poller issues zero HID requests
+/// and releases the device handle. `stop` ends the thread on exit.
+pub fn spawn(
+    shared: SharedLive,
+    pause: Arc<AtomicBool>,
+    active: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+) {
+    let mut source = HidSource::new(shared.clone());
     thread::Builder::new()
         .name("ak820-live-rgb".to_owned())
-        .spawn(move || poll_loop(shared, pause, stop))
+        .spawn(move || poll_loop_with(&shared, &pause, &active, &stop, &mut source))
         .ok();
 }
 
-fn poll_loop(shared: SharedLive, pause: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
-    let mut device: Option<(HidDevice, String)> = None;
+fn poll_loop_with<S: ColorSource>(
+    shared: &SharedLive,
+    pause: &AtomicBool,
+    active: &AtomicBool,
+    stop: &AtomicBool,
+    source: &mut S,
+) {
+    let mut was_active = false;
     while !stop.load(Ordering::Relaxed) {
+        if !active.load(Ordering::Relaxed) {
+            if was_active {
+                source.release();
+                was_active = false;
+            }
+            thread::sleep(Duration::from_millis(IDLE_INTERVAL_MS));
+            continue;
+        }
+        was_active = true;
         if pause.load(Ordering::Relaxed) {
+            source.release();
             thread::sleep(Duration::from_millis(5));
             continue;
         }
-        if device.is_none() {
-            device = try_open();
-            if device.is_none() {
+        if !active.load(Ordering::Relaxed) {
+            continue;
+        }
+        match source.poll() {
+            PollReply::Entries(entries) => {
+                if let Ok(mut state) = shared.lock() {
+                    state.requests += 1;
+                    state.apply_entries(&entries, Instant::now());
+                }
+                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+            }
+            PollReply::Invalid => {
+                if let Ok(mut state) = shared.lock() {
+                    state.requests += 1;
+                }
+                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+            }
+            PollReply::NoDevice => {
                 if let Ok(mut state) = shared.lock() {
                     state.connected = false;
                     state.cycle_mask = 0;
                 }
                 thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
-                continue;
             }
-            if let Some((_, path)) = &device {
+            PollReply::Error(error) => {
                 if let Ok(mut state) = shared.lock() {
-                    state.device_path = Some(path.clone());
+                    state.requests += 1;
+                    state.connected = false;
+                    state.cycle_mask = 0;
+                    state.error = Some(error);
                 }
+                thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
         }
-        let Some((hid, path)) = &device else {
-            continue;
+    }
+}
+
+struct HidSource {
+    shared: SharedLive,
+    device: Option<(HidDevice, String)>,
+}
+
+impl HidSource {
+    fn new(shared: SharedLive) -> Self {
+        Self {
+            shared,
+            device: None,
+        }
+    }
+}
+
+impl ColorSource for HidSource {
+    fn poll(&mut self) -> PollReply {
+        if self.device.is_none() {
+            let Some((device, path)) = try_open() else {
+                return PollReply::NoDevice;
+            };
+            if let Ok(mut state) = self.shared.lock() {
+                state.device_path = Some(path.clone());
+            }
+            self.device = Some((device, path));
+        }
+        let Some((hid, path)) = &self.device else {
+            return PollReply::NoDevice;
         };
         let mut buffer = [0u8; 65];
         match hid.get_feature_report(&mut buffer) {
             Ok(read) => {
                 let report = &buffer[..read.min(buffer.len())];
-                if let Some(entries) = decode_color_report(report) {
-                    if let Ok(mut state) = shared.lock() {
-                        state.apply_entries(&entries, Instant::now());
-                    }
+                match decode_color_report(report) {
+                    Some(entries) => PollReply::Entries(entries),
+                    None => PollReply::Invalid,
                 }
-                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
             }
             Err(error) => {
-                if let Ok(mut state) = shared.lock() {
-                    state.connected = false;
-                    state.cycle_mask = 0;
-                    state.error = Some(format!("{path}: {error}"));
-                }
-                device = None;
-                thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
+                let message = format!("{path}: {error}");
+                self.device = None;
+                PollReply::Error(message)
             }
         }
+    }
+
+    fn release(&mut self) {
+        self.device = None;
     }
 }
 
@@ -221,6 +310,72 @@ mod tests {
         (0..s.len() / 2)
             .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
             .collect()
+    }
+
+    struct CountingSource {
+        calls: Arc<std::sync::atomic::AtomicU64>,
+    }
+
+    impl CountingSource {
+        fn poll_impl(&mut self) -> PollReply {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            PollReply::Invalid
+        }
+    }
+
+    impl ColorSource for CountingSource {
+        fn poll(&mut self) -> PollReply {
+            self.poll_impl()
+        }
+    }
+
+    #[test]
+    fn poller_issues_zero_hid_requests_while_inactive_and_resumes() {
+        let shared = shared();
+        let pause = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let mut source = CountingSource {
+            calls: calls.clone(),
+        };
+        let thread_shared = shared.clone();
+        let thread_pause = pause.clone();
+        let thread_active = active.clone();
+        let thread_stop = stop.clone();
+        let handle = thread::spawn(move || {
+            poll_loop_with(
+                &thread_shared,
+                &thread_pause,
+                &thread_active,
+                &thread_stop,
+                &mut source,
+            );
+        });
+
+        thread::sleep(Duration::from_millis(120));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(shared.lock().unwrap().requests, 0);
+
+        active.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(150));
+        let running = calls.load(Ordering::SeqCst);
+        assert!(running > 0, "poller did not resume when active");
+        assert_eq!(shared.lock().unwrap().requests, running);
+
+        active.store(false, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(90));
+        let stopped = calls.load(Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            stopped,
+            "poller kept issuing GET_FEATURE while inactive"
+        );
+        assert_eq!(shared.lock().unwrap().requests, stopped);
+
+        stop.store(true, Ordering::SeqCst);
+        handle.join().unwrap();
     }
 
     #[test]

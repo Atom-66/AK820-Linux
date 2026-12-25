@@ -213,9 +213,17 @@ impl ksni::Tray for Ak820Tray {
 pub struct TrayHandle {
     pub shared: TrayShared,
     _handle: Option<ksni::blocking::Handle<Ak820Tray>>,
+    available: bool,
 }
 
 impl TrayHandle {
+    /// True only when the StatusNotifierItem service is registered on the
+    /// session bus (watcher present, tray not disabled). Closing the window
+    /// must never hide the app when this is false.
+    pub fn available(&self) -> bool {
+        self.available
+    }
+
     /// Rebinds menu labels (language/profile changes) in the running tray.
     pub fn refresh(&self) {
         if let Some(handle) = &self._handle {
@@ -251,18 +259,24 @@ pub fn start(ctx: Option<egui::Context>) -> TrayHandle {
         return TrayHandle {
             shared,
             _handle: None,
+            available: false,
         };
     }
     let tray = Ak820Tray {
         shared: shared.clone(),
     };
+    // Require a real StatusNotifierWatcher: with assume_sni_available(true)
+    // ksni succeeds even when no tray host can display the icon, which would
+    // strand a close-to-tray window with no way to restore it.
     let handle = tray
         .disable_dbus_name(false)
-        .assume_sni_available(true)
+        .assume_sni_available(false)
         .spawn()
         .ok();
+    let available = handle.is_some();
     TrayHandle {
         shared,
         _handle: handle,
+        available,
     }
 }

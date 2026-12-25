@@ -471,6 +471,7 @@ pub struct GuiApp {
     pub tray: TrayHandle,
     pub hidden: bool,
     pub hide_on_first_frame: bool,
+    pub focus_pending: u8,
     pub quitting: bool,
     // Keymap editor
     pub layer: Layer,
@@ -519,7 +520,12 @@ pub struct GuiApp {
     // Live Device -> Host RGB synchronization
     pub live_rgb: SharedLive,
     pub live_pause: Arc<AtomicBool>,
+    pub live_active: Arc<AtomicBool>,
     pub live_stop: Arc<AtomicBool>,
+    /// Whether this process can actually unmap/remap its native window
+    /// (X11 backend, including XWayland). winit's Wayland backend ignores
+    /// `ViewportCommand::Visible(false)`.
+    pub hide_supported: bool,
 }
 
 impl GuiApp {
@@ -579,6 +585,9 @@ impl GuiApp {
         let tray = tray::start(Some(cc.egui_ctx.clone()));
         tray.shared
             .set_profiles(profiles.clone(), &settings.active_profile);
+        let tray_available = tray.available();
+        let hide_supported = x11_display_available();
+        let can_hide_to_tray = tray_available && hide_supported;
         let icon_texture = load_icon_texture(&cc.egui_ctx);
         let rgb = profile
             .config
@@ -590,10 +599,17 @@ impl GuiApp {
         let ui_lang = settings.language;
         let live_rgb: SharedLive = live_rgb::shared();
         let live_pause = Arc::new(AtomicBool::new(false));
+        let live_active = Arc::new(AtomicBool::new(false));
         let live_stop = Arc::new(AtomicBool::new(false));
         if !dry_run {
-            live_rgb::spawn(live_rgb.clone(), live_pause.clone(), live_stop.clone());
+            live_rgb::spawn(
+                live_rgb.clone(),
+                live_pause.clone(),
+                live_active.clone(),
+                live_stop.clone(),
+            );
         }
+        let effective_start_hidden = start_hidden && can_hide_to_tray;
         let mut app = Self {
             icon_texture,
             config_path,
@@ -621,9 +637,11 @@ impl GuiApp {
             tft: TftState::default(),
             update: UpdateState::new(),
             tray,
-            hidden: start_hidden,
-            hide_on_first_frame: start_hidden,
+            hidden: effective_start_hidden,
+            hide_on_first_frame: effective_start_hidden,
+            focus_pending: 0,
             quitting: false,
+            hide_supported,
             layer: Layer::Base,
             selected_key: None,
             km_kind: KmKind::Key,
@@ -664,8 +682,18 @@ impl GuiApp {
             io_path: String::new(),
             live_rgb,
             live_pause,
+            live_active,
             live_stop,
         };
+        if start_hidden && !effective_start_hidden {
+            // A hidden launch without a tray or without a hide-capable window
+            // backend would strand the app: show the window instead.
+            app.hidden = false;
+            app.hide_on_first_frame = false;
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            cc.egui_ctx.request_repaint();
+        }
         if app.dry_run {
             app.status = tr!(
                 app.settings.language,
@@ -1508,16 +1536,80 @@ impl GuiApp {
         out
     }
 
+    pub fn can_hide_to_tray(&self) -> bool {
+        self.settings.close_to_tray && self.tray.available() && self.hide_supported
+    }
+
     pub fn show_window(&mut self, ctx: &egui::Context) {
         self.hidden = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        // winit ignores Focus while the freshly mapped window is still
+        // YesWait; retry on the next few frames once it reports visible.
+        self.focus_pending = 3;
         ctx.request_repaint();
     }
 
     pub fn hide_window(&mut self, ctx: &egui::Context) {
         self.hidden = true;
+        self.focus_pending = 0;
+        self.live_active.store(false, Ordering::SeqCst);
+        if std::env::var_os("AK820_LIVE_DEBUG").is_some() {
+            let requests = self
+                .live_rgb
+                .lock()
+                .map(|state| state.requests)
+                .unwrap_or(0);
+            eprintln!("ak820-live: hidden=true active=false requests={requests}");
+        }
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    }
+
+    fn finish_pending_focus(&mut self, ctx: &egui::Context) {
+        if self.focus_pending == 0 || self.hidden {
+            return;
+        }
+        let visible = ctx
+            .input(|input| input.viewport().visible())
+            .unwrap_or(false);
+        if visible {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.focus_pending -= 1;
+            if self.focus_pending > 0 {
+                ctx.request_repaint();
+            }
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
+    fn update_live_activity(&self, ctx: &egui::Context) {
+        let viewport = ctx.input(|input| input.viewport().clone());
+        let active = live_polling_enabled(
+            self.hidden,
+            self.quitting,
+            self.dry_run,
+            self.tab,
+            &viewport,
+        );
+        let previous = self.live_active.swap(active, Ordering::SeqCst);
+        if previous != active && std::env::var_os("AK820_LIVE_DEBUG").is_some() {
+            let requests = self
+                .live_rgb
+                .lock()
+                .map(|state| state.requests)
+                .unwrap_or(0);
+            eprintln!(
+                "ak820-live: active={active} (hidden={} minimized={:?} visible={:?} focused={:?} occluded={:?} tab={:?}) requests={requests}",
+                self.hidden,
+                viewport.minimized,
+                viewport.visible(),
+                viewport.focused,
+                viewport.occluded,
+                self.tab.label(self.settings.language)
+            );
+        }
     }
 
     pub fn restart_app(&mut self, ctx: &egui::Context) {
@@ -1652,6 +1744,7 @@ impl GuiApp {
                 TrayEvent::SelectProfile(name) => self.switch_profile(&name),
                 TrayEvent::Quit => {
                     self.quitting = true;
+                    self.live_active.store(false, Ordering::SeqCst);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
@@ -1660,10 +1753,15 @@ impl GuiApp {
 
     fn handle_close_request(&mut self, ctx: &egui::Context) {
         let close_requested = ctx.input(|input| input.viewport().close_requested());
-        if close_requested && self.settings.close_to_tray && !self.quitting {
+        if close_requested && !self.quitting && self.can_hide_to_tray() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.hide_window(ctx);
+            if !self.hidden {
+                self.hide_window(ctx);
+            }
         }
+        // When close_to_tray is disabled, or no tray/hide-capable window
+        // backend is available, the close request is NOT cancelled so the app
+        // exits normally instead of silently swallowing the click.
     }
 
     fn handle_key_capture(&mut self, ctx: &egui::Context) -> bool {
@@ -1928,6 +2026,29 @@ impl Drop for GuiApp {
     }
 }
 
+fn x11_display_available() -> bool {
+    std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty())
+}
+
+/// GET_FEATURE polling runs only while the window is shown and an RGB preview
+/// tab (Lighting or Per-Key RGB) is open; hidden/minimized/occluded windows and
+/// every other tab keep it fully stopped.
+fn live_polling_enabled(
+    hidden: bool,
+    quitting: bool,
+    dry_run: bool,
+    tab: Tab,
+    viewport: &egui::ViewportInfo,
+) -> bool {
+    !hidden
+        && !quitting
+        && !dry_run
+        && matches!(tab, Tab::Lighting | Tab::PerKey)
+        && viewport.visible().unwrap_or(true)
+        && viewport.minimized != Some(true)
+        && viewport.occluded != Some(true)
+}
+
 pub fn expand_path(input: &str) -> PathBuf {
     let trimmed = input.trim();
     if let Some(rest) = trimmed.strip_prefix("~/") {
@@ -1942,12 +2063,15 @@ impl eframe::App for GuiApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.hide_on_first_frame {
             self.hide_on_first_frame = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
+            self.live_active.store(false, Ordering::SeqCst);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.poll_tray(ctx);
         self.poll_updates(ctx);
         self.handle_close_request(ctx);
+        self.finish_pending_focus(ctx);
+        self.update_live_activity(ctx);
         if !self.hidden {
             self.maybe_auto_update(ctx);
         }
@@ -1957,12 +2081,15 @@ impl eframe::App for GuiApp {
         let ctx = ui.ctx().clone();
         if self.hide_on_first_frame {
             self.hide_on_first_frame = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
+            self.live_active.store(false, Ordering::SeqCst);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.poll_tray(&ctx);
         self.poll_updates(&ctx);
         self.handle_close_request(&ctx);
+        self.finish_pending_focus(&ctx);
+        self.update_live_activity(&ctx);
 
         if ctx.input(|input| {
             input.key_pressed(egui::Key::Q)
@@ -1971,6 +2098,7 @@ impl eframe::App for GuiApp {
                 && !self.recording_macro
         }) {
             self.quitting = true;
+            self.live_active.store(false, Ordering::SeqCst);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
@@ -2059,10 +2187,22 @@ pub fn run() -> eframe::Result {
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(icon);
     }
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport,
         ..Default::default()
     };
+    // winit's Wayland backend implements `Window::set_visible` as a no-op, so
+    // `ViewportCommand::Visible(false)` cannot hide to the tray there. XWayland
+    // is available on Wayland desktops (DISPLAY set), where winit's X11 backend
+    // unmaps/maps the window reliably — use it for working hide/restore, like
+    // lx-hub-next's GTK window.hide()/show() pair.
+    #[cfg(target_os = "linux")]
+    if x11_display_available() {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            builder.with_x11();
+        }));
+    }
     eframe::run_native(
         "ak820-linux",
         options,
@@ -2073,4 +2213,84 @@ pub fn run() -> eframe::Result {
             Ok(Box::new(GuiApp::new(cc, start_minimized, start_dry_run)))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_polling_gate_follows_window_and_tab_state() {
+        let mut viewport = egui::ViewportInfo::default();
+        assert!(live_polling_enabled(
+            false,
+            false,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+        assert!(live_polling_enabled(
+            false,
+            false,
+            false,
+            Tab::PerKey,
+            &viewport
+        ));
+        for tab in [
+            Tab::Overview,
+            Tab::Keys,
+            Tab::Tft,
+            Tab::Settings,
+            Tab::Diagnostics,
+            Tab::About,
+        ] {
+            assert!(!live_polling_enabled(false, false, false, tab, &viewport));
+        }
+        assert!(!live_polling_enabled(
+            true,
+            false,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+        assert!(!live_polling_enabled(
+            false,
+            true,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+        assert!(!live_polling_enabled(
+            false,
+            false,
+            true,
+            Tab::Lighting,
+            &viewport
+        ));
+        viewport.minimized = Some(true);
+        assert!(!live_polling_enabled(
+            false,
+            false,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+        viewport.minimized = Some(false);
+        viewport.occluded = Some(true);
+        assert!(!live_polling_enabled(
+            false,
+            false,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+        viewport.occluded = Some(false);
+        assert!(live_polling_enabled(
+            false,
+            false,
+            false,
+            Tab::Lighting,
+            &viewport
+        ));
+    }
 }
