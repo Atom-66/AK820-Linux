@@ -1,22 +1,25 @@
-//! Ajazz-inspired dark graphite theme with orange accent.
+//! Dark studio design system for AK820-Linux — neutral graphite surfaces,
+//! subtle amber accent, shared cards, buttons, badges, sliders and icons.
 
 use eframe::egui::{self, Color32, RichText, Stroke};
 
-pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
-pub const PANEL: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x22);
-pub const CARD: Color32 = Color32::from_rgb(0x24, 0x24, 0x29);
-pub const CARD_HOVER: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x32);
-pub const BORDER: Color32 = Color32::from_rgb(0x2e, 0x2e, 0x35);
-pub const INPUT_BG: Color32 = Color32::from_rgb(0x18, 0x18, 0x1c);
-pub const KEY_BG: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x31);
-pub const ACCENT: Color32 = Color32::from_rgb(0xff, 0x7a, 0x00);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xff, 0x94, 0x29);
-pub const TEXT: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf2);
-pub const MUTED: Color32 = Color32::from_rgb(0x9a, 0x9a, 0xa4);
+pub const BG: Color32 = Color32::from_rgb(0x12, 0x14, 0x18);
+pub const PANEL: Color32 = Color32::from_rgb(0x16, 0x19, 0x1f);
+pub const CARD: Color32 = Color32::from_rgb(0x1a, 0x1d, 0x24);
+pub const CARD_HOVER: Color32 = Color32::from_rgb(0x22, 0x27, 0x33);
+pub const BORDER: Color32 = Color32::from_rgb(0x2b, 0x31, 0x3d);
+pub const BORDER_STRONG: Color32 = Color32::from_rgb(0x3a, 0x42, 0x52);
+pub const INPUT_BG: Color32 = Color32::from_rgb(0x13, 0x16, 0x1b);
+pub const KEY_BG: Color32 = Color32::from_rgb(0x25, 0x2b, 0x36);
+pub const ACCENT: Color32 = Color32::from_rgb(0xf5, 0x9e, 0x0b);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
+pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x3b, 0x2e, 0x16);
+pub const TEXT: Color32 = Color32::from_rgb(0xed, 0xef, 0xf3);
+pub const MUTED: Color32 = Color32::from_rgb(0x8b, 0x93, 0xa3);
 pub const OK: Color32 = Color32::from_rgb(0x22, 0xc5, 0x5e);
 pub const ERROR: Color32 = Color32::from_rgb(0xef, 0x44, 0x44);
 pub const WARN: Color32 = Color32::from_rgb(0xf5, 0xa6, 0x23);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0x14, 0x14, 0x16);
+pub const ON_ACCENT: Color32 = Color32::from_rgb(0x17, 0x11, 0x04);
 
 pub fn apply(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -46,8 +49,8 @@ pub fn apply(ctx: &egui::Context) {
     visuals.hyperlink_color = ACCENT;
     visuals.warn_fg_color = WARN;
     visuals.error_fg_color = ERROR;
-    visuals.selection.bg_fill = ACCENT;
-    visuals.selection.stroke = Stroke::new(1.0, TEXT);
+    visuals.selection.bg_fill = ACCENT.gamma_multiply(0.45);
+    visuals.selection.stroke = Stroke::new(1.0, ACCENT_HOVER);
     visuals.widgets.noninteractive.bg_fill = CARD;
     visuals.widgets.noninteractive.weak_bg_fill = CARD;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
@@ -56,14 +59,14 @@ pub fn apply(ctx: &egui::Context) {
     visuals.widgets.inactive.weak_bg_fill = KEY_BG;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x3a, 0x2a, 0x1c);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x3a, 0x2a, 0x1c);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x33, 0x2b, 0x1c);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x33, 0x2b, 0x1c);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
     visuals.widgets.active.bg_fill = ACCENT;
     visuals.widgets.active.weak_bg_fill = ACCENT;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT_HOVER);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, ON_ACCENT);
     visuals.widgets.open.bg_fill = CARD_HOVER;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0, BORDER);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
@@ -71,6 +74,21 @@ pub fn apply(ctx: &egui::Context) {
     style.spacing.item_spacing = egui::vec2(8.0, 7.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.interact_size.y = 26.0;
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, egui::FontId::proportional(13.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Small, egui::FontId::proportional(11.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, egui::FontId::monospace(12.0));
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.set_style_of(egui::Theme::Dark, style.clone());
     ctx.set_style_of(egui::Theme::Light, style);
@@ -80,11 +98,20 @@ pub fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
         .fill(CARD)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(8)
+        .corner_radius(10)
         .inner_margin(14)
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
+            let width = ui.available_width();
+            ui.set_width(width);
+            ui.with_layout(
+                egui::Layout::top_down(egui::Align::Min).with_cross_justify(false),
+                |ui| {
+                    ui.set_width(width);
+                    ui.set_max_width(width);
+                    add(ui)
+                },
+            )
+            .inner
         })
         .inner
 }
@@ -94,7 +121,7 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         egui::Button::new(RichText::new(text).color(ON_ACCENT).strong().size(13.0))
             .fill(ACCENT)
             .stroke(Stroke::new(1.0, ACCENT_HOVER))
-            .corner_radius(6),
+            .corner_radius(7),
     )
 }
 
@@ -103,12 +130,41 @@ pub fn secondary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         egui::Button::new(RichText::new(text).color(TEXT).size(13.0))
             .fill(KEY_BG)
             .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(6),
+            .corner_radius(7),
+    )
+}
+
+pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).color(ERROR).size(12.5))
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, ERROR.gamma_multiply(0.5)))
+            .corner_radius(7),
+    )
+}
+
+/// Small selectable pill used for category tabs, layers and tool choices.
+pub fn chip(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
+    let (fill, stroke, color) = if selected {
+        (ACCENT, ACCENT_HOVER, ON_ACCENT)
+    } else {
+        (KEY_BG, BORDER, TEXT)
+    };
+    ui.add(
+        egui::Button::new(RichText::new(text).size(12.0).strong().color(color))
+            .fill(fill)
+            .stroke(Stroke::new(1.0, stroke))
+            .corner_radius(14)
+            .min_size(egui::vec2(0.0, 24.0)),
     )
 }
 
 pub fn section_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(17.0).strong().color(TEXT));
+    ui.label(RichText::new(text).size(16.0).strong().color(TEXT));
+}
+
+pub fn card_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(14.0).strong().color(TEXT));
 }
 
 pub fn muted_label(ui: &mut egui::Ui, text: &str) {
@@ -117,12 +173,12 @@ pub fn muted_label(ui: &mut egui::Ui, text: &str) {
 
 pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
     egui::Frame::new()
-        .fill(color.gamma_multiply(0.18))
-        .stroke(Stroke::new(1.0, color.gamma_multiply(0.55)))
-        .corner_radius(4)
+        .fill(color.gamma_multiply(0.16))
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.5)))
+        .corner_radius(5)
         .inner_margin(egui::Margin::symmetric(7, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(color));
+            ui.label(RichText::new(text).size(10.5).strong().color(color));
         });
 }
 
@@ -131,7 +187,11 @@ pub fn status_pill(ui: &mut egui::Ui, text: &str, ok: bool) {
 }
 
 pub fn pending_hid_badge(ui: &mut egui::Ui) {
-    badge(ui, "Wymaga potwierdzenia ramki HID", WARN);
+    badge(ui, "Zapis lokalny (brak potwierdzonej ramki HID)", WARN);
+}
+
+pub fn hid_confirmed_badge(ui: &mut egui::Ui) {
+    badge(ui, "Protokół HID potwierdzony", OK);
 }
 
 /// Draws a small vector icon for a sidebar tab (no external icon font needed).
@@ -141,16 +201,15 @@ pub fn paint_tab_icon(
     center: egui::Pos2,
     color: Color32,
 ) {
-    let stroke = Stroke::new(1.5, color);
+    let stroke = Stroke::new(1.6, color);
     let p = |dx: f32, dy: f32| center + egui::vec2(dx, dy);
     match tab {
         super::Tab::Overview => {
-            // House: roof + body + door
             painter.line_segment([p(-7.0, 0.0), p(0.0, -7.0)], stroke);
             painter.line_segment([p(0.0, -7.0), p(7.0, 0.0)], stroke);
             painter.rect_stroke(
                 egui::Rect::from_min_max(p(-5.0, 0.0), p(5.0, 6.0)),
-                1.0,
+                1.5,
                 stroke,
                 egui::StrokeKind::Inside,
             );
@@ -158,15 +217,37 @@ pub fn paint_tab_icon(
             painter.line_segment([p(1.5, 6.0), p(1.5, 2.0)], stroke);
         }
         super::Tab::Lighting => {
-            // Palette circle with bright dots
             painter.circle_stroke(center, 7.0, stroke);
             for (dx, dy) in [(-3.0, -2.0), (0.0, -4.0), (3.0, -1.0), (2.0, 3.0)] {
                 painter.circle_filled(p(dx, dy), 1.4, color);
             }
             painter.circle_filled(p(-1.5, 3.0), 2.0, color);
         }
+        super::Tab::PerKey => {
+            for (i, (dx, dy)) in [
+                (-5.0, -5.0),
+                (0.0, -5.0),
+                (5.0, -5.0),
+                (-5.0, 1.0),
+                (0.0, 1.0),
+                (5.0, 1.0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let fill = if i == 4 {
+                    color
+                } else {
+                    color.gamma_multiply(0.35)
+                };
+                painter.rect_filled(
+                    egui::Rect::from_min_max(p(dx - 2.2, dy - 2.2), p(dx + 2.2, dy + 2.2)),
+                    1.2,
+                    fill,
+                );
+            }
+        }
         super::Tab::Tft => {
-            // Monitor + stand
             painter.rect_stroke(
                 egui::Rect::from_min_max(p(-7.0, -6.0), p(7.0, 3.0)),
                 1.5,
@@ -177,7 +258,6 @@ pub fn paint_tab_icon(
             painter.line_segment([p(-4.0, 6.0), p(4.0, 6.0)], stroke);
         }
         super::Tab::Keys => {
-            // Keyboard outline + key rows
             painter.rect_stroke(
                 egui::Rect::from_min_max(p(-8.0, -5.0), p(8.0, 5.0)),
                 1.5,
@@ -191,7 +271,6 @@ pub fn paint_tab_icon(
             }
         }
         super::Tab::Settings => {
-            // Gear: circle + 6 spokes
             painter.circle_stroke(center, 4.0, stroke);
             painter.circle_filled(center, 1.3, color);
             for index in 0..6 {
@@ -201,7 +280,6 @@ pub fn paint_tab_icon(
             }
         }
         super::Tab::Diagnostics => {
-            // Sliders / tools icon
             for (x, knob_y) in [(-4.0f32, -2.0f32), (0.0, 3.0), (4.0, -3.5)] {
                 painter.line_segment([p(x, -7.0), p(x, 7.0)], stroke);
                 painter.circle_filled(p(x, knob_y), 2.2, color);
@@ -215,11 +293,10 @@ pub fn paint_tab_icon(
     }
 }
 
-/// Sidebar navigation entry with a vector icon and a text label placed in a
-/// clean column: icon at x=18, label at x=40 (14 px clear gap, never overlapping).
+/// Sidebar navigation entry with a vector icon and a text label.
 pub fn sidebar_nav(ui: &mut egui::Ui, tab: super::Tab, active: bool) -> egui::Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 38.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 40.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let background = if active {
@@ -230,23 +307,30 @@ pub fn sidebar_nav(ui: &mut egui::Ui, tab: super::Tab, active: bool) -> egui::Re
             Color32::TRANSPARENT
         };
         if background != Color32::TRANSPARENT {
-            painter.rect_filled(rect, 6.0, background);
+            painter.rect_filled(rect, 8.0, background);
+        }
+        if active {
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(rect.left(), rect.top() + 7.0),
+                egui::vec2(3.0, rect.height() - 14.0),
+            );
+            painter.rect_filled(bar, 2.0, ACCENT_HOVER);
         }
         let icon_color = if active { ON_ACCENT } else { ACCENT };
         let text_color = if active { ON_ACCENT } else { TEXT };
         paint_tab_icon(
             painter,
             tab,
-            egui::pos2(rect.left() + 18.0, rect.center().y),
+            egui::pos2(rect.left() + 22.0, rect.center().y),
             icon_color,
         );
         let galley = painter.layout_no_wrap(
             tab.label().to_owned(),
-            egui::FontId::proportional(13.0),
+            egui::FontId::proportional(13.5),
             text_color,
         );
         painter.galley(
-            egui::pos2(rect.left() + 40.0, rect.center().y - galley.size().y / 2.0),
+            egui::pos2(rect.left() + 44.0, rect.center().y - galley.size().y / 2.0),
             galley,
             text_color,
         );
@@ -273,7 +357,11 @@ fn slider_raw(
     let left = rect.left() + 7.0;
     let right = rect.right() - 7.0;
     if enabled && (response.is_pointer_button_down_on() || response.clicked()) {
-        if let Some(pointer) = response.interact_pointer_pos() {
+        let pointer = response
+            .interact_pointer_pos()
+            .or_else(|| ui.ctx().pointer_interact_pos())
+            .or_else(|| response.hover_pos());
+        if let Some(pointer) = pointer {
             let t = ((pointer.x - left) / (right - left)).clamp(0.0, 1.0) as f64;
             let raw = min + t * (max - min);
             let snapped = if step > 0.0 {
@@ -296,7 +384,7 @@ fn slider_raw(
             egui::pos2(right, center_y + 2.0),
         );
         let track_color = if enabled {
-            Color32::from_rgb(0x3a, 0x3a, 0x43)
+            Color32::from_rgb(0x39, 0x40, 0x4e)
         } else {
             BORDER
         };
@@ -334,7 +422,7 @@ fn slider_raw(
     (response, value)
 }
 
-/// Modern thin slider with orange fill from the left and a small filled round handle.
+/// Modern thin slider with amber fill from the left and a round handle.
 pub fn modern_slider_u8(
     ui: &mut egui::Ui,
     value: &mut u8,
@@ -380,64 +468,4 @@ pub fn slider_value(ui: &mut egui::Ui, text: impl Into<String>) {
             );
         },
     );
-}
-
-fn parse_hex_color(hex: &str) -> Option<Color32> {
-    let trimmed = hex.trim().trim_start_matches('#');
-    if trimmed.len() != 6 {
-        return None;
-    }
-    let r = u8::from_str_radix(&trimmed[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&trimmed[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&trimmed[4..6], 16).ok()?;
-    Some(Color32::from_rgb(r, g, b))
-}
-
-/// Circular colour swatch with tooltip and a clear active-selection marker.
-pub fn color_swatch(ui: &mut egui::Ui, hex: &str, label: &str, selected: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if selected {
-            painter.rect_filled(rect, 8.0, ACCENT.gamma_multiply(0.18));
-            painter.rect_stroke(
-                rect,
-                8.0,
-                Stroke::new(1.5, ACCENT),
-                egui::StrokeKind::Inside,
-            );
-        } else if response.hovered() {
-            painter.rect_filled(rect, 8.0, CARD_HOVER);
-            painter.rect_stroke(
-                rect,
-                8.0,
-                Stroke::new(1.0, BORDER),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let color = parse_hex_color(hex).unwrap_or(TEXT);
-        let center = rect.center();
-        painter.circle_filled(center, 8.5, Color32::from_rgb(0x12, 0x12, 0x14));
-        painter.circle_filled(center, 7.5, color);
-        if selected {
-            let check_stroke = Stroke::new(1.8, ON_ACCENT);
-            painter.line_segment(
-                [
-                    center + egui::vec2(-3.2, 0.3),
-                    center + egui::vec2(-0.8, 3.0),
-                ],
-                check_stroke,
-            );
-            painter.line_segment(
-                [
-                    center + egui::vec2(-0.8, 3.0),
-                    center + egui::vec2(3.4, -2.6),
-                ],
-                check_stroke,
-            );
-        }
-    }
-    response
-        .on_hover_text(format!("{label} ({hex})"))
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }

@@ -1,0 +1,295 @@
+//! "Per-Key RGB" tab: LED-key preview with group selection, click-and-drag
+//! painting, eraser, fill-selected, full colour palette with recent colours
+//! and the confirmed `0x20 -> 8×64 B -> 0x02` upload.
+
+use std::collections::BTreeMap;
+
+use eframe::egui::{self, Color32, RichText};
+
+use crate::lighting;
+use crate::model;
+use crate::protocol;
+
+use super::color_picker::{full_picker, swatch_color};
+use super::keyboard::{self, KeyboardRender};
+use super::theme::*;
+use super::GuiApp;
+
+fn paint_keys() -> Vec<&'static str> {
+    model::all_key_ids()
+        .into_iter()
+        .filter(|key| protocol::gui_key_light_index(key).is_some())
+        .collect()
+}
+
+const GROUP_WASD: [&str; 4] = ["w", "a", "s", "d"];
+const GROUP_ARROWS: [&str; 4] = ["left", "down", "up", "right"];
+const GROUP_NUMBER_ROW: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+const GROUP_FUNCTION: [&str; 12] = [
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+];
+const GROUP_MODIFIERS: [&str; 8] = [
+    "shiftleft",
+    "shiftright",
+    "ctrlleft",
+    "ctrlright",
+    "altleft",
+    "altright",
+    "win",
+    "fn",
+];
+
+impl GuiApp {
+    fn perkey_select(&mut self, keys: &[&str]) {
+        self.perkey_selected = keys.iter().map(|key| (*key).to_owned()).collect();
+    }
+
+    fn perkey_apply_color(&mut self, keys: &[String], erase: bool) {
+        if erase {
+            for key in keys {
+                self.profile.per_key_rgb.remove(key);
+            }
+        } else {
+            let hex = lighting::to_hex(self.perkey_color);
+            for key in keys {
+                if protocol::gui_key_light_index(key).is_some() {
+                    self.profile.per_key_rgb.insert(key.clone(), hex.clone());
+                }
+            }
+        }
+    }
+
+    fn send_per_key_rgb(&mut self) {
+        let mut assignments: Vec<(u8, protocol::Rgb)> = Vec::new();
+        let mut parse_error: Option<String> = None;
+        for (key, color) in &self.profile.per_key_rgb {
+            let Some(index) = protocol::gui_key_light_index(key) else {
+                continue;
+            };
+            match protocol::Rgb::parse_hex(color) {
+                Ok(rgb) => assignments.push((index, rgb)),
+                Err(error) => parse_error = Some(format!("{key}: {error}")),
+            }
+        }
+        if let Some(error) = parse_error {
+            self.set_error(format!("Per-key RGB: {error}"));
+            return;
+        }
+        if assignments.is_empty() {
+            self.set_error("Per-key RGB: brak zapisanych kolorów — pomaluj klawisze.");
+            return;
+        }
+        match protocol::per_key_rgb_sequence(&assignments) {
+            Ok(frames) => {
+                self.save_profile("Zapisano per-key RGB");
+                self.send_frames(
+                    &frames,
+                    &format!("Per-key RGB ({} klawiszy)", assignments.len()),
+                );
+            }
+            Err(error) => self.set_error(format!("Per-key RGB: {error}")),
+        }
+    }
+
+    pub fn tab_perkey(&mut self, ui: &mut egui::Ui) {
+        self.tab_heading(
+            ui,
+            "Per-Key RGB",
+            "Edytor indywidualnych kolorów klawiszy: grupy, malowanie przeciąganiem, gumka i wysyłka 0x20 -> 8×64 B -> 0x02.",
+        );
+        self.sync_perkey_color_state();
+
+        let mut clicked_group: Option<Vec<&'static str>> = None;
+        let mut select_all = false;
+        let mut deselect_all = false;
+        let mut fill_selected = false;
+        let mut clear_all = false;
+        let mut save_profile = false;
+        let mut send = false;
+        let mut painted_key: Option<String> = None;
+
+        let colors: BTreeMap<String, Color32> = self
+            .profile
+            .per_key_rgb
+            .iter()
+            .filter_map(|(key, hex)| {
+                lighting::parse_hex(hex)
+                    .map(|rgb| (key.clone(), Color32::from_rgb(rgb[0], rgb[1], rgb[2])))
+            })
+            .collect();
+        let badges = BTreeMap::new();
+        let changed = std::collections::BTreeSet::new();
+        let selected: std::collections::BTreeSet<String> =
+            self.perkey_selected.iter().cloned().collect();
+
+        card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                section_title(ui, "Klawiatura");
+                hid_confirmed_badge(ui);
+                ui.label(
+                    RichText::new(format!(
+                        "Zapisane: {}/{} klawiszy LED",
+                        self.profile.per_key_rgb.len(),
+                        paint_keys().len()
+                    ))
+                    .size(11.5)
+                    .color(MUTED),
+                );
+                if self.perkey_eraser {
+                    badge(ui, "Gumka: kliknij klawisz, aby wyłączyć LED", WARN);
+                }
+            });
+            ui.add_space(4.0);
+            let render = KeyboardRender {
+                colors: &colors,
+                badges: &badges,
+                changed: &changed,
+                selected: &selected,
+                interactive: true,
+                screen_texture: None,
+                screen_text: "TFT",
+            };
+            let interaction = keyboard::show(ui, &render);
+            if let Some(key) = interaction.painted {
+                if key != "tft" {
+                    painted_key = Some(key);
+                }
+            }
+            ui.add_space(2.0);
+            muted_label(
+                ui,
+                "Kliknij i przeciągnij myszką po klawiszach, aby malować bieżącym kolorem. Zaznaczone klawisze mają pomarańczową ramkę.",
+            );
+        });
+
+        if let Some(key) = painted_key {
+            if protocol::gui_key_light_index(&key).is_some() {
+                self.perkey_apply_color(std::slice::from_ref(&key), self.perkey_eraser);
+            }
+        }
+
+        ui.add_space(10.0);
+        ui.columns(2, |cols| {
+            card(&mut cols[0], |ui| {
+                section_title(ui, "Zaznaczanie grup i narzędzia");
+                ui.add_space(4.0);
+                ui.label(RichText::new("Szybkie zaznaczanie").size(12.0).color(MUTED));
+                ui.horizontal_wrapped(|ui| {
+                    if secondary_button(ui, "Zaznacz wszystko").clicked() {
+                        select_all = true;
+                    }
+                    if secondary_button(ui, "Odznacz").clicked() {
+                        deselect_all = true;
+                    }
+                    if secondary_button(ui, "WASD").clicked() {
+                        clicked_group = Some(GROUP_WASD.to_vec());
+                    }
+                    if secondary_button(ui, "Strzałki").clicked() {
+                        clicked_group = Some(GROUP_ARROWS.to_vec());
+                    }
+                    if secondary_button(ui, "Rząd liczb").clicked() {
+                        clicked_group = Some(GROUP_NUMBER_ROW.to_vec());
+                    }
+                    if secondary_button(ui, "Funkcyjne (F1–F12)").clicked() {
+                        clicked_group = Some(GROUP_FUNCTION.to_vec());
+                    }
+                    if secondary_button(ui, "Modyfikatory").clicked() {
+                        clicked_group = Some(GROUP_MODIFIERS.to_vec());
+                    }
+                });
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.label(RichText::new("Narzędzia malowania").size(12.0).color(MUTED));
+                ui.horizontal_wrapped(|ui| {
+                    if chip(ui, "Gumka (LED off)", self.perkey_eraser).clicked() {
+                        self.perkey_eraser = !self.perkey_eraser;
+                    }
+                    if primary_button(ui, "Wypełnij zaznaczone").clicked() {
+                        fill_selected = true;
+                    }
+                    if danger_button(ui, "Wyczyść wszystkie").clicked() {
+                        clear_all = true;
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    swatch_color(ui, self.perkey_color, 22.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Bieżący kolor: {} · zaznaczonych: {}",
+                            self.perkey_hex,
+                            self.perkey_selected.len()
+                        ))
+                        .size(11.5)
+                        .color(MUTED),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if primary_button(ui, "Wyślij do klawiatury").clicked() {
+                        send = true;
+                    }
+                    if secondary_button(ui, "Zapisz profil").clicked() {
+                        save_profile = true;
+                    }
+                });
+                muted_label(
+                    ui,
+                    "Potwierdzona ramka: 0x20 -> 8 bloków × 64 B (512 B, 128 rekordów [index, R, G, B]) -> 0x02. Kanały 0..=254.",
+                );
+            });
+
+            card(&mut cols[1], |ui| {
+                section_title(ui, "Paleta kolorów");
+                ui.add_space(4.0);
+                let changed = full_picker(
+                    ui,
+                    &mut self.perkey_color,
+                    &mut self.perkey_hsv,
+                    &mut self.perkey_hex,
+                    &mut self.perkey_recent,
+                );
+                if changed {
+                    self.perkey_last_rgb = self.perkey_color;
+                }
+            });
+        });
+
+        if select_all {
+            let keys = paint_keys();
+            self.perkey_selected = keys.iter().map(|key| (*key).to_owned()).collect();
+        }
+        if deselect_all {
+            self.perkey_selected.clear();
+        }
+        if let Some(group) = clicked_group {
+            self.perkey_select(&group);
+        }
+        if fill_selected {
+            let keys: Vec<String> = self.perkey_selected.iter().cloned().collect();
+            if keys.is_empty() {
+                self.set_status("Zaznacz klawisze (lub grupę), aby je wypełnić.");
+            } else {
+                self.perkey_apply_color(&keys, self.perkey_eraser);
+                self.set_status(format!(
+                    "Wypełniono {} klawiszy kolorem {}",
+                    keys.len(),
+                    self.perkey_hex
+                ));
+            }
+        }
+        if clear_all {
+            self.profile.per_key_rgb.clear();
+            self.perkey_selected.clear();
+            self.save_profile("Wyczyszczono per-key RGB");
+        }
+        if save_profile {
+            self.save_profile("Zapisano profil");
+        }
+        if send {
+            self.send_per_key_rgb();
+        }
+        self.show_dump(ui);
+    }
+}

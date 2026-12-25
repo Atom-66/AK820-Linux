@@ -138,7 +138,11 @@ pub fn plain_release_notes(markdown: &str) -> String {
         line = line
             .replace("**", "")
             .replace("__", "")
-            .replace(['`', '*'], "");
+            .replace(['`', '*'], "")
+            .replace('→', "->")
+            .replace('←', "<-")
+            .replace('↑', "^")
+            .replace('↓', "v");
         if line.trim().is_empty() {
             if out.last().is_some_and(|last| !last.is_empty()) {
                 out.push(String::new());
@@ -1127,13 +1131,16 @@ mod tests {
 
     #[test]
     fn plain_release_notes_strips_markdown_markers() {
-        let markdown = "## Nowości\n\n- **Auto** tray `X`\n- [Strona](https://ak820.atomicmc.pl)\n\n```sh\ncargo test --features gui\n```\n\n# Nagłówek\n> cytat\n";
+        let markdown = "## Nowości\n\n- **Auto** tray `X` → 0x02\n- [Strona](https://ak820.atomicmc.pl)\n\n```sh\ncargo test --features gui\n```\n\n# Nagłówek\n> cytat\n";
         let plain = plain_release_notes(markdown);
         assert!(!plain.contains("##"));
         assert!(!plain.contains("```"));
         assert!(!plain.contains("**"));
         assert!(!plain.contains('`'));
+        assert!(!plain.contains('→'));
+        assert!(plain.contains("-> 0x02"));
         assert!(plain.contains("Nowości"));
+        assert!(plain.contains("• Auto tray X -> 0x02"));
         assert!(plain.contains("• Auto tray X"));
         assert!(plain.contains("Strona (https://ak820.atomicmc.pl)"));
         assert!(plain.contains("cargo test --features gui"));

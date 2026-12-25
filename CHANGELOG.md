@@ -5,6 +5,62 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- Complete **Studio** redesign of the native `egui`/`eframe` GUI: fixed sidebar
+  navigation (`Przegląd`, `Podświetlenie`, `Per-Key RGB`, `Klawisze & Makra`,
+  `Ekranik TFT`, `Ustawienia`, `Diagnostyka`, `O aplikacji`), context topbar
+  with device/status mode, profile selector, save state and apply action,
+  unified card/typography/accent design system, and independent scroll state
+  for every tab.
+- Interactive 75% keyboard widget (`src/gui/keyboard.rs`) with real key
+  proportions, knob, TFT tile, per-key colours, action badges, selected key
+  and changed-key markers, plus click and drag painting.
+- Per-Key RGB editor (`src/gui/perkey.rs`): group selection (all, deselect,
+  WASD, arrows, number row, F1–F12, modifiers), click/drag painting, eraser,
+  fill selected, clear, 2D colour picker with hue/RGB/HEX/presets/recent and
+  the confirmed `0x20 -> 8×64 B -> 0x02` upload.
+- Rebuilt **Klawisze & Makra** tab (`src/gui/keys_tab.rs`, `src/gui/picker.rs`):
+  selectable keyboard, physical key/combo recording, searchable categorised
+  action picker (basic, function, numpad, multimedia, mouse, system combos,
+  macros, disable), Base/Fn layers, default restore per key or whole keyboard,
+  and a macro editor with recording, manual events, duplicate/delete and
+  import/export.
+- Shared colour picker (`src/gui/color_picker.rs`) reused by Lighting, Per-Key
+  RGB and TFT: 2D saturation/value area, hue strip, RGB fields, validated HEX,
+  quick swatches and recent-colour history.
+- Diagnostics: version badge, frame category previews, copy report/copy frames
+  and readable boxed hex frame dump; TFT timeline frame reordering, duplicate,
+  delete and set-all-frames duration.
+
+### Changed
+
+- Lighting tab: all 20 effects fit at 1260×840, larger keyboard preview with
+  scaled key labels, custom sliders, Colorful vs single colour, direction only
+  for supported modes, and click-reactive preview pulses.
+- TFT editor restyled to the Studio design system with clearer 1:1/zoomed
+  preview, timeline thumbnails and controls, pencil/eraser/fill, text with
+  font size, undo/redo, PNG/GIF import, Time Sync, GIF save/export and `0x72`
+  upload.
+- Settings and About refreshed: device (Sleep Time, Key Response, Win lock),
+  application (tray, autostart, dry-run) and profile cards, clean changelog
+  with styled version headings and no raw Markdown or tofu arrows.
+- Topbar profile selector uses chips up to four profiles and a combo box above
+  that; tray/close behavior preserved (X hides, tray/menu/Ctrl+Q quits).
+
+### Fixed
+
+- Pointer interactions on release now fall back to the context pointer
+  position, fixing clicks on keyboard keys, TFT canvas, sliders and colour
+  pickers.
+- Diagnostics frame preview no longer nests a scroll area inside the page
+  scroll, so all generated frames are reachable; labels inside two-column
+  cards are no longer stretched/justified.
+- `Ctrl+Q` is ignored while recording a key or macro; switching tabs cancels
+  an in-progress recording.
+
 ## [0.5.1] - 2026-12-25
 
 ### Added

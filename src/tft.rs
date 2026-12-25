@@ -387,6 +387,7 @@ pub struct TftDocument {
     pub frames: Vec<EditorFrame>,
     pub selected: usize,
     undo: Vec<Vec<EditorFrame>>,
+    redo: Vec<Vec<EditorFrame>>,
 }
 
 impl Default for TftDocument {
@@ -401,6 +402,7 @@ impl TftDocument {
             frames: vec![EditorFrame::blank(100)],
             selected: 0,
             undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -417,6 +419,7 @@ impl TftDocument {
             frames,
             selected: 0,
             undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -450,10 +453,15 @@ impl TftDocument {
         if self.undo.len() > 64 {
             self.undo.remove(0);
         }
+        self.redo.clear();
     }
 
     pub fn undo(&mut self) -> bool {
         if let Some(previous) = self.undo.pop() {
+            self.redo.push(self.frames.clone());
+            if self.redo.len() > 64 {
+                self.redo.remove(0);
+            }
             self.frames = previous;
             self.clamp_selected();
             true
@@ -464,6 +472,97 @@ impl TftDocument {
 
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+
+    pub fn redo(&mut self) -> bool {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(self.frames.clone());
+            if self.undo.len() > 64 {
+                self.undo.remove(0);
+            }
+            self.frames = next;
+            self.clamp_selected();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Moves the selected frame one position left/right (`delta` = -1/+1).
+    pub fn shift_frame(&mut self, delta: i32) -> bool {
+        let from = self.selected.min(self.frames.len().saturating_sub(1));
+        let to = from as i32 + delta;
+        if to < 0 || to >= self.frames.len() as i32 {
+            return false;
+        }
+        self.move_frame(from, to as usize)
+    }
+
+    /// Reorders frames (timeline drag/reorder) preserving selection on the
+    /// moved frame.
+    pub fn move_frame(&mut self, from: usize, to: usize) -> bool {
+        if self.frames.len() < 2
+            || from >= self.frames.len()
+            || to >= self.frames.len()
+            || from == to
+        {
+            return false;
+        }
+        self.push_undo();
+        let frame = self.frames.remove(from);
+        self.frames.insert(to, frame);
+        self.selected = to;
+        true
+    }
+
+    /// Sets the delay of every frame at once.
+    pub fn set_all_delays(&mut self, delay_ms: u32) {
+        if self.frames.is_empty() {
+            return;
+        }
+        let delay = delay_ms.clamp(20, 4000);
+        if self.frames.iter().all(|frame| frame.delay_ms == delay) {
+            return;
+        }
+        self.push_undo();
+        for frame in &mut self.frames {
+            frame.delay_ms = delay;
+        }
+    }
+
+    /// Flood-fills the contiguous same-colour region at `(x, y)` (paint bucket).
+    pub fn flood_fill(&mut self, x: i32, y: i32, color: [u8; 4]) -> bool {
+        if x < 0 || y < 0 || x >= TFT_SIZE as i32 || y >= TFT_SIZE as i32 {
+            return false;
+        }
+        let target = self.current().pixel(x as usize, y as usize);
+        if target == color {
+            return false;
+        }
+        self.push_undo();
+        let (w, h) = (TFT_SIZE as i32, TFT_SIZE as i32);
+        let mut stack = vec![(x, y)];
+        let mut rgba = self.current().rgba.clone();
+        while let Some((px, py)) = stack.pop() {
+            if px < 0 || py < 0 || px >= w || py >= h {
+                continue;
+            }
+            let offset = (py as usize * TFT_SIZE + px as usize) * 4;
+            if rgba[offset..offset + 4] != target {
+                continue;
+            }
+            rgba[offset..offset + 4].copy_from_slice(&color);
+            stack.push((px + 1, py));
+            stack.push((px - 1, py));
+            stack.push((px, py + 1));
+            stack.push((px, py - 1));
+        }
+        self.current_mut().rgba = rgba;
+        true
     }
 
     pub fn reset_blank(&mut self) {
@@ -759,6 +858,30 @@ mod tests {
         assert_eq!(blob[1], 50); // first frame 100 ms -> 50
         assert_eq!(blob[2], 100); // second frame 200 ms -> 100
         assert_eq!(blob.len() % 4096, 0);
+    }
+
+    #[test]
+    fn redo_bucket_fill_frame_reorder_and_all_delays() {
+        let mut doc = TftDocument::blank_document();
+        doc.flood_fill(10, 10, [12, 34, 56, 255]);
+        assert_eq!(doc.current().pixel(0, 0), [12, 34, 56, 255]);
+        assert_eq!(doc.current().pixel(127, 127), [12, 34, 56, 255]);
+        assert!(doc.undo());
+        assert_eq!(doc.current().pixel(0, 0), [0, 0, 0, 255]);
+        assert!(doc.can_redo());
+        assert!(doc.redo());
+        assert_eq!(doc.current().pixel(0, 0), [12, 34, 56, 255]);
+        assert!(!doc.can_redo());
+
+        doc.add_frame();
+        doc.fill_selected([9, 9, 9, 255]);
+        doc.set_all_delays(250);
+        assert!(doc.frames.iter().all(|frame| frame.delay_ms == 250));
+        assert!(doc.shift_frame(-1));
+        assert_eq!(doc.selected, 0);
+        assert_eq!(doc.frames[0].pixel(0, 0), [9, 9, 9, 255]);
+        assert!(doc.move_frame(0, 1));
+        assert_eq!(doc.frames[1].pixel(0, 0), [9, 9, 9, 255]);
     }
 
     #[test]

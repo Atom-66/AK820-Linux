@@ -19,6 +19,19 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 
+
+def release_version() -> str:
+    cargo = ROOT.parent / "Cargo.toml"
+    try:
+        text = cargo.read_text(encoding="utf-8")
+    except OSError:
+        return "0.6.0"
+    match = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+    return match.group(1) if match else "0.6.0"
+
+
+RELEASE_VERSION = release_version()
+
 REQUIRED_FILES = [
     "index.html",
     "pl/index.html",
@@ -152,8 +165,13 @@ def main() -> int:
                 errors.append(f"{rel}: missing one-command install command")
             if 'href="/install.sh"' not in text:
                 errors.append(f"{rel}: missing root-relative link to /install.sh")
-            if "https://github.com/Atom-66/AK820-Linux/releases/download/v0.5.1/" not in text:
-                errors.append(f"{rel}: missing v0.5.1 release download links")
+            if (
+                f"https://github.com/Atom-66/AK820-Linux/releases/download/v{RELEASE_VERSION}/"
+                not in text
+            ):
+                errors.append(
+                    f"{rel}: missing v{RELEASE_VERSION} release download links"
+                )
 
         for match in ATTR_RE.finditer(text):
             attr = match.group(1).lower()

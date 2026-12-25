@@ -298,10 +298,11 @@ ak820-linux            # normal window
 ak820-linux --minimized  # start hidden in the system tray
 ```
 
-The UI follows the official Ajazz AK820 Pro application: dark graphite
-surfaces (`#121214` / `#1e1e22` / `#242429`), orange primary accents
-(`#ff7a00`), green/red status colours and the original-colour logo. A left
-sidebar switches between seven tabs:
+The UI is a modern dark **Studio** design system: graphite surfaces
+(`#121418` / `#16191f` / `#1a1d24`), amber primary accents (`#f59e0b`),
+green/red status colours, consistent cards, typography and the original-colour
+logo. A fixed sidebar switches between eight tabs, with a context topbar for
+device/connection status, profiles, save state and **Zastosuj na klawiaturze**:
 
 * **Przegląd** — device card (`Ajazz AK820 Pro`, connection status, active
   profile, TFT slot), quick actions (sync clock, profile, brightness/mode)
@@ -320,26 +321,33 @@ sidebar switches between seven tabs:
   the five captured modes (scrolling, rolling, rotating, flowing, tilt) and
   reverse the motion. Reactive modes (`singleon`, `explode`, `launch`, `ripples`)
   fire a pulse when a key is clicked on the preview or run a periodic demo
-  from the centre `G`/`H` keys. Per-key painting on the preview sends the
-  captured `0x20` → 8×64 B → `0x02` table (HID confirmed badge),
+  from the centre `G`/`H` keys.
+* **Per-Key RGB** — dedicated interactive 75% keyboard editor with group
+  selection (all, deselect, WASD, arrows, number row, F1–F12, modifiers),
+  click/drag painting, eraser, fill selected, clear, 2D HSV picker with hue
+  strip, R/G/B and HEX fields, presets and recent colours; `Wyślij do
+  klawiatury` sends the captured `0x20` → 8×64 B → `0x02` table.
 * **Ekranik TFT** — 3-column editor modelled on the original Windows
   application: left LED preview with frame counter and `Nowy` / `Importuj` /
   `Usuń`; centre large canvas with `Edycja` / `Podgląd`, grid toggle, frame
-  timeline with thumbnails and per-frame ms, text + font-size + `Tekst +`,
-  `+ Klatka`, `Duplikuj`, brush/pencil, undo, fill, clear and delete-frame;
-  right colour picker (2D saturation/value square, hue strip, R/G/B fields,
-  quick swatches) plus `Synchronizuj czas`, `Zapisz GIF`, `Eksportuj GIF` and
-  enabled `Wyślij do klawiatury (Upload to keyboard)` using the captured `0x72`
-  + 4097-byte screen reports transaction. Image options (Fit/Crop/Stretch,
-  FPS, brightness, contrast, frame limit) live in a collapsible section,
+  timeline with thumbnails, per-frame ms, drag/`< Przesuń`/`Przesuń >`
+  reordering, duplicate, text + font-size + `Tekst +`, `+ Klatka`,
+  pencil/eraser/fill, undo/redo, clear and delete-frame; right colour picker
+  (2D saturation/value square, hue strip, R/G/B fields, quick swatches) plus
+  `Synchronizuj czas`, `Zapisz GIF`, `Eksportuj GIF` and enabled
+  `Wyślij do klawiatury (0x72)` using the captured `0x72` + 4097-byte screen
+  reports transaction. Image options (Fit/Crop/Stretch, FPS, brightness,
+  contrast, frame limit) live in a collapsible section,
 * **Klawisze & Makra** — interactive 75% layout (TFT lower-right, Knob top
-  right) with Base/Fn layers; assign a key, Ctrl/Shift/Alt/Super combination,
-  media key, mouse button, disabled action or macro; manage macros
+  right) with Base/Fn layers; select a key then assign via physical key/combo
+  recording or the searchable categorised picker (Podstawowe, Funkcyjne,
+  Numpad, Multimedia, Mysz, Systemowe / Kombinacje, Makra, Wyłącz klawisz);
+  restore a single key or the whole keyboard; manage macros
   (create/rename/duplicate/delete, playback mode once/hold/loop, key down/up
-  events with delays). The captured F6 macro template
-  (`F6 down 26 ms + F6 up 0 ms`, Once) and its F6 keymap assignment can be sent
-  to the keyboard from the editor; arbitrary remaps/macros stay in the local
-  profile JSON until their encoding is captured,
+  events with delays, recording, import/export). The captured F6 macro
+  template (`F6 down 26 ms + F6 up 0 ms`, Once) and its F6 keymap assignment
+  can be sent to the keyboard from the editor; arbitrary remaps/macros stay in
+  the local profile JSON until their encoding is captured,
 * **Ustawienia** — profiles (add/switch, JSON/TOML import/export), autostart
   (`~/.config/autostart/ak820-linux.desktop`, optional `--minimized`),
   close-to-tray, automatic TFT clock sync on app startup, hardware settings:
@@ -349,9 +357,10 @@ sidebar switches between seven tabs:
   backlight timeout and polling rate (absent in the Ajazz app) stay local
   labelled "lokalnie — brak ramki"; single Dry-run toggle and TOML preview,
 * **Diagnostyka** — HID interface table `/dev/hidraw*` with standard radio
-  selection, raw `systemd --user` timer/service status, enable/disable timer
-  and dry-run frame dump,
-* **O aplikacji / Aktualizacje** — version/about and GitHub Releases updates:
+  selection, raw `systemd --user` timer/service status, enable/disable timer,
+  dry-run toggle, version badge, readable boxed hex frame preview (time sync /
+  lighting / per-key RGB) with copy report/frames,
+* **O aplikacji** — version/about, GitHub Releases updates:
   optional background check, "Sprawdź teraz", release changelog rendered as
   clean text (Markdown `#`, fences, `**` and links stripped), detected install
   method, **Aktualizuj** (SHA-256 + Ed25519 `SHA256SUMS.sig` verification,

@@ -1,12 +1,18 @@
-//! Native egui GUI for AK820-Linux — Azzaz-inspired dark theme, sidebar,
-//! live RGB/TFT previews, keymap/macros, tray, autostart and updates.
+//! Native egui GUI for AK820-Linux — studio-style dark configurator with a
+//! fixed sidebar, context topbar, live RGB/TFT previews, per-key RGB editor,
+//! key/macro editor, tray, autostart and verified updates.
 
+mod color_picker;
 mod keyboard;
+mod keys_tab;
+mod perkey;
+mod picker;
 mod tabs;
 mod tft_tab;
 mod theme;
 mod tray;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -16,7 +22,7 @@ use crate::autostart;
 use crate::config::Config;
 use crate::device;
 use crate::model::{
-    self, profile_json_path, profiles_dir, sanitize_profile_name, Layer, ProfileData,
+    self, profile_json_path, profiles_dir, sanitize_profile_name, KeyAction, Layer, ProfileData,
 };
 use crate::protocol::{self, DateTime, Frame};
 use crate::settings::AppSettings;
@@ -24,6 +30,8 @@ use crate::tft;
 use crate::update::{self, InstallOutcome, UpdateCheck};
 use eframe::egui::{self, RichText, Stroke};
 
+use color_picker::{rgb_hex, rgb_to_hsv};
+use picker::{PickerCategory, PickerMods};
 use theme::*;
 use tray::{TrayEvent, TrayHandle};
 
@@ -52,19 +60,21 @@ fn load_icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
 pub enum Tab {
     Overview,
     Lighting,
-    Tft,
+    PerKey,
     Keys,
+    Tft,
     Settings,
     Diagnostics,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::Overview,
         Tab::Lighting,
-        Tab::Tft,
+        Tab::PerKey,
         Tab::Keys,
+        Tab::Tft,
         Tab::Settings,
         Tab::Diagnostics,
         Tab::About,
@@ -74,12 +84,17 @@ impl Tab {
         match self {
             Tab::Overview => "Przegląd",
             Tab::Lighting => "Podświetlenie",
-            Tab::Tft => "Ekranik TFT",
+            Tab::PerKey => "Per-Key RGB",
             Tab::Keys => "Klawisze & Makra",
+            Tab::Tft => "Ekranik TFT",
             Tab::Settings => "Ustawienia",
             Tab::Diagnostics => "Diagnostyka",
-            Tab::About => "O aplikacji / Aktualizacje",
+            Tab::About => "O aplikacji",
         }
+    }
+
+    pub fn index(self) -> usize {
+        Tab::ALL.iter().position(|tab| *tab == self).unwrap_or(0)
     }
 }
 
@@ -125,6 +140,13 @@ pub fn systemctl(args: &[&str]) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TftTool {
+    Pencil,
+    Eraser,
+    Fill,
+}
+
 pub struct TftState {
     pub path_input: String,
     pub export_path: String,
@@ -143,8 +165,7 @@ pub struct TftState {
     pub doc: tft::TftDocument,
     pub mode_preview: bool,
     pub grid: bool,
-    pub brush_mode: bool,
-    pub brush_size: u32,
+    pub tool: TftTool,
     pub text_input: String,
     pub font_size: u32,
     pub color: [u8; 3],
@@ -159,6 +180,9 @@ pub struct TftState {
     pub last_paint: Option<(i32, i32)>,
     pub stroke_active: bool,
     pub saved_gif_path: String,
+    pub all_delay_ms: u32,
+    pub drag_frame: Option<usize>,
+    pub timeline_rects: Vec<egui::Rect>,
 }
 
 impl Default for TftState {
@@ -181,8 +205,7 @@ impl Default for TftState {
             doc: tft::TftDocument::blank_document(),
             mode_preview: false,
             grid: false,
-            brush_mode: false,
-            brush_size: 1,
+            tool: TftTool::Pencil,
             text_input: String::new(),
             font_size: 16,
             color: [255, 122, 0],
@@ -197,6 +220,9 @@ impl Default for TftState {
             last_paint: None,
             stroke_active: false,
             saved_gif_path: String::new(),
+            all_delay_ms: 100,
+            drag_frame: None,
+            timeline_rects: Vec::new(),
         }
     }
 }
@@ -445,29 +471,49 @@ pub struct GuiApp {
     pub selected_key: Option<String>,
     pub km_kind: KmKind,
     pub km_key: String,
-    pub km_key_hint: String,
     pub km_mods: [bool; 4],
     pub km_media: String,
     pub km_mouse: String,
     pub km_macro_id: String,
+    pub picker_category: PickerCategory,
+    pub picker_search: String,
+    pub picker_mods: PickerMods,
+    pub recording_key: bool,
+    pub recording_super: bool,
     // Macro editor
     pub selected_macro: Option<String>,
     pub new_macro_name: String,
     pub macro_event_kind: model::EventKind,
     pub macro_event_key: String,
     pub macro_event_delay: u32,
-    // RGB per-key paint mode
-    pub paint_per_key: bool,
+    pub macro_io_path: String,
+    pub recording_macro: bool,
+    pub macro_record_started: Option<Instant>,
+    pub macro_last_event: Option<Instant>,
+    // Per-key RGB editor
+    pub perkey_selected: BTreeSet<String>,
+    pub perkey_eraser: bool,
+    pub perkey_color: [u8; 3],
+    pub perkey_hsv: (f32, f32, f32),
+    pub perkey_hex: String,
+    pub perkey_recent: Vec<[u8; 3]>,
+    pub perkey_last_rgb: [u8; 3],
+    // Lighting colour picker
+    pub lighting_hsv: (f32, f32, f32),
+    pub lighting_hex: String,
+    pub lighting_last_rgb: [u8; 3],
+    pub lighting_recent: Vec<[u8; 3]>,
     // Lighting reactive preview pulse
     pub preview_pulse_origin: (f32, f32),
     pub preview_pulse_started: Option<Instant>,
     // Profile UI inputs
     pub new_profile_name: String,
+    pub rename_profile_name: String,
     pub io_path: String,
 }
 
 impl GuiApp {
-    fn new(cc: &eframe::CreationContext<'_>, start_hidden: bool) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, start_hidden: bool, dry_run: bool) -> Self {
         theme::apply(&cc.egui_ctx);
         let config_path = Config::default_path();
         let config_dir = config_path
@@ -524,6 +570,13 @@ impl GuiApp {
         tray.shared
             .set_profiles(profiles.clone(), &settings.active_profile);
         let icon_texture = load_icon_texture(&cc.egui_ctx);
+        let rgb = profile
+            .config
+            .rgb()
+            .map(|rgb| [rgb.r, rgb.g, rgb.b])
+            .unwrap_or([255, 122, 0]);
+        let hsv = rgb_to_hsv(rgb);
+        let hex = rgb_hex(rgb);
         let mut app = Self {
             icon_texture,
             config_path,
@@ -536,7 +589,7 @@ impl GuiApp {
             tab: Tab::Overview,
             status: "Gotowe.".to_owned(),
             status_error: false,
-            dry_run: false,
+            dry_run,
             last_dump: None,
             interfaces: Vec::new(),
             selected_device_path: None,
@@ -558,22 +611,45 @@ impl GuiApp {
             selected_key: None,
             km_kind: KmKind::Key,
             km_key: String::new(),
-            km_key_hint: "np. Esc".to_owned(),
             km_mods: [false; 4],
             km_media: "MediaPlayPause".to_owned(),
             km_mouse: "Left".to_owned(),
             km_macro_id: String::new(),
+            picker_category: PickerCategory::Basic,
+            picker_search: String::new(),
+            picker_mods: PickerMods::default(),
+            recording_key: false,
+            recording_super: false,
             selected_macro: None,
             new_macro_name: "Nowe makro".to_owned(),
             macro_event_kind: model::EventKind::KeyDown,
             macro_event_key: String::new(),
             macro_event_delay: 20,
-            paint_per_key: false,
+            macro_io_path: "~/ak820-macros.json".to_owned(),
+            recording_macro: false,
+            macro_record_started: None,
+            macro_last_event: None,
+            perkey_selected: BTreeSet::new(),
+            perkey_eraser: false,
+            perkey_color: rgb,
+            perkey_hsv: hsv,
+            perkey_hex: hex.clone(),
+            perkey_recent: Vec::new(),
+            perkey_last_rgb: rgb,
+            lighting_hsv: hsv,
+            lighting_hex: hex,
+            lighting_last_rgb: rgb,
+            lighting_recent: Vec::new(),
             preview_pulse_origin: (0.5, 0.45),
             preview_pulse_started: None,
             new_profile_name: String::new(),
+            rename_profile_name: String::new(),
             io_path: String::new(),
         };
+        if app.dry_run {
+            app.status =
+                "Dry-run włączony: ramki tylko podglądane, nic nie jest wysyłane.".to_owned();
+        }
         if let Some(error) = init_error {
             app.set_error(format!("Błąd konfiguracji: {error}"));
         }
@@ -628,6 +704,47 @@ impl GuiApp {
     pub fn refresh_units(&mut self) {
         self.timer = UnitStatus::fetch("ak820-sync.timer");
         self.service = UnitStatus::fetch("ak820-sync.service");
+    }
+
+    pub fn is_connected(&self) -> bool {
+        !self.interfaces.is_empty()
+    }
+
+    /// Human connection mode based on the detected PID (wired vs 2.4 GHz dongle).
+    pub fn connection_mode(&self) -> &'static str {
+        if self.interfaces.is_empty() {
+            "Brak urządzenia"
+        } else if self
+            .interfaces
+            .iter()
+            .any(|iface| iface.product_id == 0xfdfd)
+        {
+            "2.4G"
+        } else {
+            "USB"
+        }
+    }
+
+    pub fn sync_lighting_color_state(&mut self) {
+        let rgb = self
+            .profile
+            .config
+            .rgb()
+            .map(|rgb| [rgb.r, rgb.g, rgb.b])
+            .unwrap_or([255, 122, 0]);
+        if rgb != self.lighting_last_rgb {
+            self.lighting_last_rgb = rgb;
+            self.lighting_hsv = rgb_to_hsv(rgb);
+            self.lighting_hex = rgb_hex(rgb);
+        }
+    }
+
+    pub fn sync_perkey_color_state(&mut self) {
+        if self.perkey_color != self.perkey_last_rgb {
+            self.perkey_last_rgb = self.perkey_color;
+            self.perkey_hsv = rgb_to_hsv(self.perkey_color);
+            self.perkey_hex = rgb_hex(self.perkey_color);
+        }
     }
 
     pub fn save_settings(&mut self) {
@@ -731,13 +848,60 @@ impl GuiApp {
         self.save_settings();
         self.selected_key = None;
         self.selected_macro = None;
+        self.perkey_selected.clear();
+        self.recording_key = false;
+        self.recording_macro = false;
         let last_image = self.profile.config.tft.last_image.clone();
         self.tft.path_input = last_image.clone();
         self.tft.source = None;
         self.tft.doc = tft::TftDocument::blank_document();
         self.tft.error = None;
         self.tft.reset_caches();
+        self.lighting_last_rgb = [0, 0, 0];
+        self.sync_lighting_color_state();
         self.set_status(format!("Przełączono profil: {name}"));
+    }
+
+    pub fn rename_profile(&mut self, new_name: &str) {
+        let old = self.settings.active_profile.clone();
+        let name = match sanitize_profile_name(new_name) {
+            Ok(name) => name,
+            Err(error) => {
+                self.set_error(error);
+                return;
+            }
+        };
+        if name == old {
+            self.set_status(format!("Profil ma już nazwę '{name}'."));
+            return;
+        }
+        if self.profiles.iter().any(|p| p == &name)
+            || profile_json_path(&self.profiles_dir, &name)
+                .map(|p| p.exists())
+                .unwrap_or(false)
+        {
+            self.set_error(format!("Profil '{name}' już istnieje."));
+            return;
+        }
+        let old_path = profile_json_path(&self.profiles_dir, &old).ok();
+        self.settings.active_profile = name.clone();
+        if !self.save_profile("Zmieniono nazwę profilu") {
+            self.settings.active_profile = old;
+            return;
+        }
+        if let Some(path) = old_path {
+            if path.is_file() {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        self.profiles.retain(|p| p != &old);
+        if !self.profiles.contains(&name) {
+            self.profiles.push(name.clone());
+        }
+        self.profiles.sort();
+        self.save_settings();
+        self.rename_profile_name.clear();
+        self.set_status(format!("Zmieniono nazwę profilu: {old} -> {name}"));
     }
 
     pub fn apply_autostart(&mut self) {
@@ -842,6 +1006,8 @@ impl GuiApp {
                 if self.save_profile("Zaimportowano profil JSON") {
                     let image = self.profile.config.tft.last_image.clone();
                     self.tft.path_input = image;
+                    self.lighting_last_rgb = [0, 0, 0];
+                    self.sync_lighting_color_state();
                 }
             }
             Err(error) => self.set_error(error),
@@ -857,6 +1023,8 @@ impl GuiApp {
             Ok(config) => {
                 self.profile.config = config;
                 self.save_profile("Zaimportowano konfigurację TOML");
+                self.lighting_last_rgb = [0, 0, 0];
+                self.sync_lighting_color_state();
             }
             Err(error) => self.set_error(error),
         }
@@ -1092,6 +1260,30 @@ impl GuiApp {
         }
     }
 
+    pub fn assign_action(&mut self, key: &str, action: KeyAction) {
+        self.profile
+            .keymap
+            .layer_mut(self.layer)
+            .insert(key.to_owned(), action.clone());
+        self.load_action_editor(&action);
+        self.save_profile("Zapisano mapowanie");
+    }
+
+    pub fn restore_key_default(&mut self, key: &str) {
+        self.profile.keymap.layer_mut(self.layer).remove(key);
+        self.save_profile("Przywrócono domyślny klawisz");
+        if self.selected_key.as_deref() == Some(key) {
+            self.km_kind = KmKind::Key;
+            self.km_key.clear();
+            self.km_mods = [false; 4];
+        }
+    }
+
+    pub fn restore_layer_defaults(&mut self) {
+        self.profile.keymap.layer_mut(self.layer).clear();
+        self.save_profile("Przywrócono domyślną klawiaturę");
+    }
+
     pub fn select_key(&mut self, key: &str) {
         self.selected_key = Some(key.to_owned());
         let action = self.profile.keymap.layer(self.layer).get(key).cloned();
@@ -1113,6 +1305,98 @@ impl GuiApp {
     pub fn set_device_selected(&mut self, path: String) {
         self.selected_device_path = Some(path.clone());
         self.set_status(format!("Wybrano urządzenie HID: {path}"));
+    }
+
+    pub fn test_connection(&mut self) {
+        match device::api() {
+            Ok(api) => {
+                let interfaces = device::find_interfaces(&api);
+                self.interfaces = interfaces.clone();
+                if interfaces.is_empty() {
+                    self.set_error(
+                        "Test połączenia: nie wykryto Ajazz AK820 Pro (0C45:8009/800A/FDFD).",
+                    );
+                    return;
+                }
+                match device::select_control(&interfaces) {
+                    Some(interface) => match device::open_interface(&api, interface) {
+                        Ok(_) => self.set_status(format!(
+                            "Test połączenia OK — {} interfejsów, kontrolny {} ({}).",
+                            interfaces.len(),
+                            interface.path_display(),
+                            self.connection_mode()
+                        )),
+                        Err(error) => self.set_error(format!("Test połączenia: {error}")),
+                    },
+                    None => self.set_error("Test połączenia: brak kolekcji kontrolnej HID."),
+                }
+            }
+            Err(error) => self.set_error(format!("Test połączenia: {error}")),
+        }
+    }
+
+    pub fn diagnostics_report(&self) -> String {
+        let now = DateTime::now_local();
+        let mut out = String::new();
+        out.push_str(&format!(
+            "AK820-Linux {} — raport diagnostyczny\n",
+            APP_VERSION
+        ));
+        out.push_str(&format!(
+            "Czas: {:04}-{:02}-{:02} {:02}:{:02}:{:02}\n",
+            now.year, now.month, now.day, now.hour, now.minute, now.second
+        ));
+        out.push_str(&format!(
+            "Połączenie: {} ({})\n",
+            if self.is_connected() {
+                "połączono"
+            } else {
+                "brak urządzenia"
+            },
+            self.connection_mode()
+        ));
+        out.push_str(&format!(
+            "Dry-run: {}\n",
+            if self.dry_run { "tak" } else { "nie" }
+        ));
+        out.push_str(&format!("Profil: {}\n", self.settings.active_profile));
+        out.push_str(&format!(
+            "Config: {} ({} bajtów)\n",
+            self.config_path.display(),
+            std::fs::metadata(&self.config_path)
+                .map(|m| m.len())
+                .unwrap_or(0)
+        ));
+        out.push_str(&format!(
+            "ak820-sync.timer: active={} enabled={}\n",
+            self.timer.active, self.timer.enabled
+        ));
+        out.push_str(&format!(
+            "ak820-sync.service: active={} enabled={}\n",
+            self.service.active, self.service.enabled
+        ));
+        out.push_str(&format!("Interfejsy HID: {}\n", self.interfaces.len()));
+        for iface in &self.interfaces {
+            out.push_str(&format!(
+                "  {} vid={:04x} pid={:04x} iface={} usage_page=0x{:04x} usage=0x{:04x} product={}\n",
+                iface.path_display(),
+                iface.vendor_id,
+                iface.product_id,
+                iface.interface,
+                iface.usage_page,
+                iface.usage,
+                iface.product.as_deref().unwrap_or("-")
+            ));
+        }
+        out.push_str(&format!(
+            "Wybrany HID: {}\n",
+            self.selected_device_path.as_deref().unwrap_or("auto")
+        ));
+        if let Some(dump) = &self.last_dump {
+            out.push_str("\nOstatnie ramki (dry-run):\n");
+            out.push_str(dump);
+        }
+        out
     }
 
     pub fn show_window(&mut self, ctx: &egui::Context) {
@@ -1268,9 +1552,154 @@ impl GuiApp {
         }
     }
 
+    fn handle_key_capture(&mut self, ctx: &egui::Context) -> bool {
+        if !self.recording_key {
+            return false;
+        }
+        let events = ctx.input(|input| input.events.clone());
+        for event in events {
+            if let egui::Event::Key {
+                key,
+                physical_key: _,
+                pressed,
+                repeat,
+                modifiers,
+            } = event
+            {
+                if picker::is_super_key(key) {
+                    self.recording_super = pressed;
+                    continue;
+                }
+                if picker::is_modifier_key(key) || repeat || !pressed {
+                    continue;
+                }
+                let Some(name) = picker::egui_key_name(key) else {
+                    continue;
+                };
+                let mut mods = Vec::new();
+                if modifiers.ctrl {
+                    mods.push("Ctrl".to_owned());
+                }
+                if modifiers.shift {
+                    mods.push("Shift".to_owned());
+                }
+                if modifiers.alt {
+                    mods.push("Alt".to_owned());
+                }
+                if self.recording_super {
+                    mods.push("Super".to_owned());
+                }
+                let action = if mods.is_empty() {
+                    KeyAction::Key {
+                        key: name.to_owned(),
+                    }
+                } else {
+                    KeyAction::Combo {
+                        modifiers: mods.clone(),
+                        key: name.to_owned(),
+                    }
+                };
+                let summary = if mods.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{}+{}", mods.join("+"), name)
+                };
+                if let Some(selected) = self.selected_key.clone() {
+                    self.assign_action(&selected, action);
+                    self.set_status(format!("Nagrano klawisz: {summary} -> {selected}"));
+                }
+                self.recording_key = false;
+                self.recording_super = false;
+                return true;
+            }
+        }
+        false
+    }
+
+    fn topbar(&mut self, root_ui: &mut egui::Ui) {
+        let mut choose_profile: Option<String> = None;
+        let mut apply_clicked = false;
+        let profiles = self.profiles.clone();
+        let active = self.settings.active_profile.clone();
+        let connected = self.is_connected();
+        let mode = self.connection_mode();
+        let dirty = self.profile != self.saved_profile;
+        egui::Panel::top("topbar")
+            .exact_size(58.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .inner_margin(egui::Margin::symmetric(16, 10)),
+            )
+            .show(root_ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(
+                        RichText::new("Ajazz AK820 Pro")
+                            .size(15.0)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    let dot_color = if connected { OK } else { MUTED };
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 4.0, dot_color);
+                    ui.label(
+                        RichText::new(if connected {
+                            format!("Połączono · {mode}")
+                        } else {
+                            "Nie wykryto · 0C45:8009".to_owned()
+                        })
+                        .size(12.0)
+                        .color(if connected { OK } else { MUTED }),
+                    );
+                    if self.dry_run {
+                        badge(ui, "Dry-run", WARN);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_button(ui, "Zastosuj na klawiaturze").clicked() {
+                            apply_clicked = true;
+                        }
+                        if dirty {
+                            badge(ui, "Niezapisane zmiany", ACCENT);
+                        } else {
+                            badge(ui, "Zapisano", OK);
+                        }
+                        ui.separator();
+                        if profiles.len() <= 4 {
+                            for name in profiles.iter().rev() {
+                                let selected = *name == active;
+                                if chip(ui, name, selected).clicked() && !selected {
+                                    choose_profile = Some(name.clone());
+                                }
+                            }
+                        } else {
+                            egui::ComboBox::from_id_salt("topbar_profile")
+                                .selected_text(active.clone())
+                                .width(112.0)
+                                .show_ui(ui, |ui| {
+                                    for name in &profiles {
+                                        if ui.selectable_label(*name == active, name).clicked() {
+                                            choose_profile = Some(name.clone());
+                                        }
+                                    }
+                                });
+                        }
+                        ui.label(RichText::new("Profil").size(11.0).color(MUTED));
+                    });
+                });
+            });
+        if let Some(name) = choose_profile {
+            self.switch_profile(&name);
+        }
+        if apply_clicked {
+            self.apply_profile();
+        }
+    }
+
     fn sidebar(&mut self, root_ui: &mut egui::Ui) {
         egui::Panel::left("sidebar")
-            .exact_size(240.0)
+            .exact_size(232.0)
             .frame(
                 egui::Frame::new()
                     .fill(PANEL)
@@ -1288,7 +1717,7 @@ impl GuiApp {
                     ui.vertical(|ui| {
                         ui.label(RichText::new("AK820-Linux").size(15.0).strong().color(TEXT));
                         ui.label(
-                            RichText::new(format!("v{APP_VERSION}"))
+                            RichText::new(format!("v{APP_VERSION} · Studio"))
                                 .size(11.0)
                                 .color(MUTED),
                         );
@@ -1302,6 +1731,9 @@ impl GuiApp {
                     let active = self.tab == tab;
                     if sidebar_nav(ui, tab, active).clicked() {
                         self.tab = tab;
+                        self.recording_key = false;
+                        self.recording_super = false;
+                        self.recording_macro = false;
                     }
                     ui.add_space(2.0);
                 }
@@ -1313,17 +1745,17 @@ impl GuiApp {
                             .color(MUTED),
                     );
                     ui.add_space(6.0);
-                    let connected = !self.interfaces.is_empty();
-                    let status_color = if connected { OK } else { ERROR };
+                    let connected = self.is_connected();
+                    let status_color = if connected { OK } else { MUTED };
                     ui.horizontal(|ui| {
                         let (rect, _) =
                             ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
                         ui.painter().circle_filled(rect.center(), 4.0, status_color);
                         ui.label(
                             RichText::new(if connected {
-                                "Połączono"
+                                format!("Połączono ({})", self.connection_mode())
                             } else {
-                                "Brak urządzenia"
+                                "Brak urządzenia".to_owned()
                             })
                             .size(11.5)
                             .strong()
@@ -1338,11 +1770,12 @@ impl GuiApp {
 
     fn status_bar(&mut self, root_ui: &mut egui::Ui) {
         egui::Panel::bottom("status_bar")
+            .exact_size(30.0)
             .frame(
                 egui::Frame::new()
                     .fill(PANEL)
                     .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::symmetric(12, 6)),
+                    .inner_margin(egui::Margin::symmetric(12, 5)),
             )
             .show(root_ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1367,7 +1800,7 @@ fn profiles_dir_names(dir: &Path) -> Vec<String> {
     crate::model::list_profiles(dir)
 }
 
-fn expand_path(input: &str) -> PathBuf {
+pub fn expand_path(input: &str) -> PathBuf {
     let trimmed = input.trim();
     if let Some(rest) = trimmed.strip_prefix("~/") {
         if let Some(home) = std::env::var_os("HOME") {
@@ -1403,7 +1836,12 @@ impl eframe::App for GuiApp {
         self.poll_updates(&ctx);
         self.handle_close_request(&ctx);
 
-        if ctx.input(|input| input.key_pressed(egui::Key::Q) && input.modifiers.command) {
+        if ctx.input(|input| {
+            input.key_pressed(egui::Key::Q)
+                && input.modifiers.command
+                && !self.recording_key
+                && !self.recording_macro
+        }) {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1424,22 +1862,25 @@ impl eframe::App for GuiApp {
         }
 
         self.sidebar(ui);
+        self.topbar(ui);
         self.status_bar(ui);
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(BG)
-                    .inner_margin(egui::Margin::symmetric(20, 16)),
+                    .inner_margin(egui::Margin::symmetric(18, 14)),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .id_salt(("tab_scroll", self.tab.index()))
                     .show(ui, |ui| match self.tab {
                         Tab::Overview => self.tab_overview(ui),
                         Tab::Lighting => self.tab_lighting(ui),
-                        Tab::Tft => self.tab_tft(ui),
+                        Tab::PerKey => self.tab_perkey(ui),
                         Tab::Keys => self.tab_keys(ui),
+                        Tab::Tft => self.tab_tft(ui),
                         Tab::Settings => self.tab_settings(ui),
                         Tab::Diagnostics => self.tab_diagnostics(ui),
                         Tab::About => self.tab_about(ui),
@@ -1457,9 +1898,9 @@ pub fn run() -> eframe::Result {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!(
             "ak820-linux {APP_VERSION}\n\n\
-             AK820-Linux native GUI for the Ajazz AK820 Pro (backlight, TFT screen, \
+             AK820-Linux native GUI for the Ajazz AK820 Pro (backlight, per-key RGB, TFT screen, \
              keymap & macros, tray, autostart and verified updates).\n\
-             Usage: ak820-linux [--version] [--help] [--minimized]\n\
+             Usage: ak820-linux [--version] [--help] [--minimized] [--dry-run]\n\
              Profile: ~/.config/ak820-linux/config.toml (override with AK820LINUX_CONFIG).\n\
              App settings: ~/.config/ak820-linux/app.json."
         );
@@ -1479,12 +1920,13 @@ pub fn run() -> eframe::Result {
         || args
             .iter()
             .any(|arg| arg == "--minimized" || arg == "--hidden");
+    let start_dry_run = args.iter().any(|arg| arg == "--dry-run");
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("AK820-Linux")
+        .with_title("AK820-Linux — Ajazz AK820 Pro")
         .with_app_id("ak820-linux")
         .with_inner_size([1260.0, 840.0])
-        .with_min_inner_size([1020.0, 660.0])
+        .with_min_inner_size([1080.0, 700.0])
         .with_visible(!start_minimized);
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(icon);
@@ -1500,7 +1942,7 @@ pub fn run() -> eframe::Result {
             if !start_minimized {
                 cc.egui_ctx.request_repaint();
             }
-            Ok(Box::new(GuiApp::new(cc, start_minimized)))
+            Ok(Box::new(GuiApp::new(cc, start_minimized, start_dry_run)))
         }),
     )
 }
