@@ -29,8 +29,8 @@ use hidapi::HidDevice;
 use crate::device;
 use crate::model;
 use crate::protocol::{
-    decode_color_report, gui_key_light_index, wire, CMD_CLASS, COLOR_KEY_COUNT,
-    COLOR_TABLE_ENTRIES, OP_COMMIT, OP_READ_COLORS, PAYLOAD_LEN, WIRE_LEN,
+    decode_color_report_fixed, gui_key_light_index, wire, CMD_CLASS, COLOR_BLOCK_ENTRIES,
+    COLOR_KEY_COUNT, COLOR_TABLE_ENTRIES, OP_COMMIT, OP_READ_COLORS, PAYLOAD_LEN, WIRE_LEN,
 };
 
 /// Delay between consecutive `GET_FEATURE` reads while collecting the nine
@@ -147,24 +147,15 @@ impl LiveRgbState {
     /// Hex of the first 16 bytes (or fewer) of the last raw `GET_FEATURE`
     /// response, for debug logs and diagnostics.
     pub fn raw_hex16(&self) -> String {
-        match self.raw_preview {
-            Some(bytes) => {
-                let len = self.raw_len.min(bytes.len());
-                bytes[..len]
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect()
-            }
-            None => "none".to_owned(),
-        }
+        preview_hex16(self.raw_preview, self.raw_len)
     }
 
     /// Current live colours mapped to GUI key ids (81 key LEDs).
     pub fn key_colors(&self) -> BTreeMap<String, [u8; 3]> {
         let mut out = BTreeMap::new();
-        for key in model::all_key_ids() {
+        for key in model::key_ids() {
             if let Some(index) = gui_key_light_index(key) {
-                out.insert(key.to_owned(), self.colors[index as usize]);
+                out.insert((*key).to_owned(), self.colors[index as usize]);
             }
         }
         out
@@ -172,11 +163,30 @@ impl LiveRgbState {
 
     /// Number of physical keys with a non-black colour in the current table.
     pub fn lit_keys(&self) -> usize {
-        model::all_key_ids()
-            .into_iter()
-            .filter_map(gui_key_light_index)
+        model::key_ids()
+            .iter()
+            .filter_map(|key| gui_key_light_index(key))
             .filter(|index| self.colors[*index as usize] != [0, 0, 0])
             .count()
+    }
+
+    /// Copies only what the GUI needs from the shared state (one short lock,
+    /// no per-key map allocation).
+    pub fn summary(&self) -> LiveSummary {
+        LiveSummary {
+            connected: self.connected,
+            ready: self.ready,
+            frames: self.frames,
+            cycles: self.cycles,
+            requests: self.requests,
+            transport: self.transport,
+            error: self.error.clone(),
+            has_device_path: self.device_path.is_some(),
+            lit_keys: self.lit_keys(),
+            raw_preview: self.raw_preview,
+            raw_len: self.raw_len,
+            last_update: self.last_update,
+        }
     }
 
     /// Applies one decoded 16-entry block, returning true when the block was
@@ -218,6 +228,58 @@ impl LiveRgbState {
 
 pub type SharedLive = Arc<Mutex<LiveRgbState>>;
 
+/// Callback used to wake the GUI when the poller stores new state.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Lightweight, allocation-free snapshot of the live state for GUI frames.
+#[derive(Debug, Clone, Default)]
+pub struct LiveSummary {
+    pub connected: bool,
+    pub ready: bool,
+    pub frames: u64,
+    pub cycles: u64,
+    pub requests: u64,
+    pub transport: LiveTransport,
+    pub error: Option<String>,
+    pub has_device_path: bool,
+    pub lit_keys: usize,
+    pub raw_preview: Option<[u8; 16]>,
+    pub raw_len: usize,
+    pub last_update: Option<Instant>,
+}
+
+impl LiveSummary {
+    pub fn fresh(&self, max_age: Duration) -> bool {
+        self.connected
+            && self.ready
+            && self
+                .last_update
+                .map(|at| at.elapsed() <= max_age)
+                .unwrap_or(false)
+    }
+
+    pub fn live_connected(&self) -> bool {
+        self.fresh(Duration::from_millis(LIVE_FRESH_MS))
+    }
+
+    pub fn raw_hex16(&self) -> String {
+        preview_hex16(self.raw_preview, self.raw_len)
+    }
+}
+
+fn preview_hex16(preview: Option<[u8; 16]>, raw_len: usize) -> String {
+    match preview {
+        Some(bytes) => {
+            let len = raw_len.min(bytes.len());
+            bytes[..len]
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect()
+        }
+        None => "none".to_owned(),
+    }
+}
+
 pub fn shared() -> SharedLive {
     Arc::new(Mutex::new(LiveRgbState::default()))
 }
@@ -225,14 +287,18 @@ pub fn shared() -> SharedLive {
 /// Idle wait while polling is fully disabled (window hidden/minimized or a
 /// non-RGB tab is open). The thread keeps sleeping without touching HID.
 const IDLE_INTERVAL_MS: u64 = 50;
+/// Minimum spacing between throttled GUI wake-ups for repeated non-final
+/// reports (final block-cycle / connection transitions wake immediately).
+const WAKE_THROTTLE_MS: u64 = 90;
 
 /// One `GET_FEATURE` poll step. `Report` means a real request was issued and
-/// the device answered with `raw` bytes (decoded into entries when it is a
-/// colour block). `NoDevice` means the poller stayed completely off the wire.
+/// the device answered with `raw` bytes (decoded into fixed entries when it is
+/// a colour block). `NoDevice` means the poller stayed completely off the wire.
 pub enum PollReply {
     Report {
-        raw: Vec<u8>,
-        entries: Option<Vec<(u8, [u8; 3])>>,
+        raw: [u8; WIRE_LEN],
+        raw_len: u8,
+        entries: Option<[(u8, [u8; 3]); COLOR_BLOCK_ENTRIES]>,
     },
     NoDevice,
     Error(String),
@@ -257,6 +323,7 @@ pub fn spawn(
     pause: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    wake: Option<Wake>,
 ) {
     let replay = std::env::var_os("AK820_LIVE_REPLAY").is_some();
     if replay {
@@ -266,17 +333,56 @@ pub fn spawn(
         let mut source = ReplaySource::from_env();
         thread::Builder::new()
             .name("ak820-live-rgb-replay".to_owned())
-            .spawn(move || poll_loop_with(&shared, &pause, &active, &stop, &mut source))
+            .spawn(move || {
+                poll_loop_with_wake(
+                    &shared,
+                    &pause,
+                    &active,
+                    &stop,
+                    &mut source,
+                    wake.as_deref(),
+                )
+            })
             .ok();
         return;
     }
     let mut source = HidSource::new(shared.clone());
     thread::Builder::new()
         .name("ak820-live-rgb".to_owned())
-        .spawn(move || poll_loop_with(&shared, &pause, &active, &stop, &mut source))
+        .spawn(move || {
+            poll_loop_with_wake(
+                &shared,
+                &pause,
+                &active,
+                &stop,
+                &mut source,
+                wake.as_deref(),
+            )
+        })
         .ok();
 }
 
+fn notify_wake(
+    wake: Option<&(dyn Fn() + Send + Sync)>,
+    last: &mut Option<Instant>,
+    force: bool,
+    allow_throttled: bool,
+) {
+    let Some(wake) = wake else { return };
+    let now = Instant::now();
+    if !force {
+        if !allow_throttled {
+            return;
+        }
+        if last.is_some_and(|at| now.duration_since(at) < Duration::from_millis(WAKE_THROTTLE_MS)) {
+            return;
+        }
+    }
+    *last = Some(now);
+    wake();
+}
+
+#[cfg(test)]
 fn poll_loop_with<S: ColorSource>(
     shared: &SharedLive,
     pause: &AtomicBool,
@@ -284,10 +390,22 @@ fn poll_loop_with<S: ColorSource>(
     stop: &AtomicBool,
     source: &mut S,
 ) {
+    poll_loop_with_wake(shared, pause, active, stop, source, None);
+}
+
+fn poll_loop_with_wake<S: ColorSource>(
+    shared: &SharedLive,
+    pause: &AtomicBool,
+    active: &AtomicBool,
+    stop: &AtomicBool,
+    source: &mut S,
+    wake: Option<&(dyn Fn() + Send + Sync)>,
+) {
     let mut was_active = false;
     let debug = std::env::var_os("AK820_LIVE_DEBUG").is_some();
     let mut logged_valid = 0u32;
     let mut logged_invalid = 0u32;
+    let mut last_wake: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         if !active.load(Ordering::Relaxed) {
             if was_active {
@@ -307,14 +425,37 @@ fn poll_loop_with<S: ColorSource>(
             continue;
         }
         match source.poll() {
-            PollReply::Report { raw, entries } => {
+            PollReply::Report {
+                raw,
+                raw_len,
+                entries,
+            } => {
                 let valid = entries.is_some();
+                let mut force_wake = false;
+                let mut allow_throttled = false;
                 if let Ok(mut state) = shared.lock() {
+                    let before = (
+                        state.cycles,
+                        state.ready,
+                        state.connected,
+                        state.error.is_some(),
+                    );
                     state.requests += 1;
-                    state.record_raw(&raw);
+                    state.record_raw(&raw[..raw_len as usize]);
                     if let Some(entries) = entries {
                         state.apply_entries(&entries, Instant::now());
                     }
+                    force_wake = before
+                        != (
+                            state.cycles,
+                            state.ready,
+                            state.connected,
+                            state.error.is_some(),
+                        );
+                    // While waiting for the first fresh live table, update the
+                    // waiting/diagnostic raw preview at a throttled rate. Once
+                    // live data is fresh, only new completed cycles wake the UI.
+                    allow_throttled = !state.live_connected();
                     if debug
                         && ((valid && logged_valid < 3)
                             || (!valid && logged_invalid < 2)
@@ -339,22 +480,32 @@ fn poll_loop_with<S: ColorSource>(
                         }
                     }
                 }
+                notify_wake(wake, &mut last_wake, force_wake, allow_throttled);
                 thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
             }
             PollReply::NoDevice => {
+                let mut changed = false;
                 if let Ok(mut state) = shared.lock() {
+                    changed =
+                        state.connected || state.cycle_mask != 0 || state.device_path.is_some();
                     state.connected = false;
                     state.cycle_mask = 0;
                     state.device_path = None;
                 }
+                notify_wake(wake, &mut last_wake, changed, false);
                 thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
             PollReply::Error(error) => {
+                let mut changed = false;
                 if let Ok(mut state) = shared.lock() {
+                    changed = state.connected
+                        || state.cycle_mask != 0
+                        || state.error.as_deref() != Some(error.as_str());
                     state.connected = false;
                     state.cycle_mask = 0;
                     state.error = Some(error);
                 }
+                notify_wake(wake, &mut last_wake, changed, false);
                 thread::sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
         }
@@ -402,10 +553,17 @@ impl ColorSource for ReplaySource {
         if self.frames.is_empty() {
             return PollReply::NoDevice;
         }
-        let raw = self.frames[self.index % self.frames.len()].clone();
+        let frame = &self.frames[self.index % self.frames.len()];
+        let len = frame.len().min(WIRE_LEN);
+        let mut raw = [0u8; WIRE_LEN];
+        raw[..len].copy_from_slice(&frame[..len]);
         self.index = self.index.wrapping_add(1);
-        let entries = decode_color_report(&raw);
-        PollReply::Report { raw, entries }
+        let entries = decode_color_report_fixed(&raw[..len]);
+        PollReply::Report {
+            raw,
+            raw_len: len as u8,
+            entries,
+        }
     }
 }
 
@@ -458,8 +616,10 @@ fn next_query_phase(phase: QueryPhase, valid_block: bool) -> QueryPhase {
 
 struct HidSource {
     shared: SharedLive,
-    device: Option<(HidDevice, String)>,
+    device: Option<HidDevice>,
+    path: Option<String>,
     phase: QueryPhase,
+    debug: bool,
 }
 
 impl HidSource {
@@ -467,14 +627,18 @@ impl HidSource {
         Self {
             shared,
             device: None,
+            path: None,
             phase: QueryPhase::Idle,
+            debug: std::env::var_os("AK820_LIVE_DEBUG").is_some(),
         }
     }
 }
 
 fn open_control() -> Result<Option<(HidDevice, String)>, String> {
-    let mut api = device::api()?;
-    let _ = api.refresh_devices();
+    // `HidApi::new()` already performs one device enumeration; calling
+    // `refresh_devices()` here again doubled the udev scan cost on every
+    // 500 ms no-device retry while the live preview tab was open.
+    let api = device::api()?;
     let interfaces = device::find_interfaces(&api);
     let Some(interface) = device::select_control(&interfaces) else {
         return Ok(None);
@@ -486,7 +650,7 @@ fn open_control() -> Result<Option<(HidDevice, String)>, String> {
 
 impl ColorSource for HidSource {
     fn poll(&mut self) -> PollReply {
-        let debug = std::env::var_os("AK820_LIVE_DEBUG").is_some();
+        let debug = self.debug;
         if self.device.is_none() {
             match open_control() {
                 Ok(Some((device, path))) => {
@@ -497,18 +661,18 @@ impl ColorSource for HidSource {
                         state.device_path = Some(path.clone());
                         state.error = None;
                     }
-                    self.device = Some((device, path));
+                    self.device = Some(device);
+                    self.path = Some(path);
                     self.phase = QueryPhase::Idle;
                 }
-                Ok(None) => return PollReply::NoDevice,
+                Ok(None) => {
+                    self.path = None;
+                    return PollReply::NoDevice;
+                }
                 Err(error) => return PollReply::Error(error),
             }
         }
-        let path = match &self.device {
-            Some((_, path)) => path.clone(),
-            None => return PollReply::NoDevice,
-        };
-        let mut buffer = [0u8; 65];
+        let mut buffer = [0u8; WIRE_LEN];
 
         match self.phase {
             QueryPhase::Idle => {
@@ -517,14 +681,22 @@ impl ColorSource for HidSource {
                 let write = self
                     .device
                     .as_ref()
-                    .map(|(device, _)| device.send_feature_report(&live_query_wire()));
+                    .map(|device| device.send_feature_report(&live_query_wire()));
                 if let Some(Err(error)) = write {
+                    let message = format!(
+                        "{}: {error} (04 F5 live colour query)",
+                        self.path.as_deref().unwrap_or("-")
+                    );
                     self.device = None;
+                    self.path = None;
                     self.phase = QueryPhase::Idle;
-                    return PollReply::Error(format!("{path}: {error} (04 F5 live colour query)"));
+                    return PollReply::Error(message);
                 }
                 if debug {
-                    eprintln!("ak820-live: sent 04 F5 (9 blocks) on {path}");
+                    eprintln!(
+                        "ak820-live: sent 04 F5 (9 blocks) on {}",
+                        self.path.as_deref().unwrap_or("-")
+                    );
                 }
                 self.phase = QueryPhase::Reading {
                     drains: 0,
@@ -537,29 +709,42 @@ impl ColorSource for HidSource {
                 let write = self
                     .device
                     .as_ref()
-                    .map(|(device, _)| device.send_feature_report(&live_save_wire()));
+                    .map(|device| device.send_feature_report(&live_save_wire()));
                 if let Some(Err(error)) = write {
+                    let message = format!(
+                        "{}: {error} (04 02 commit)",
+                        self.path.as_deref().unwrap_or("-")
+                    );
                     self.device = None;
+                    self.path = None;
                     self.phase = QueryPhase::Idle;
-                    return PollReply::Error(format!("{path}: {error} (04 02 commit)"));
+                    return PollReply::Error(message);
                 }
                 self.phase = QueryPhase::Idle;
                 thread::sleep(Duration::from_millis(QUERY_ACK_DELAY_MS));
                 return match self
                     .device
                     .as_ref()
-                    .map(|(device, _)| device.get_feature_report(&mut buffer))
+                    .map(|device| device.get_feature_report(&mut buffer))
                 {
                     Some(Ok(read)) => {
-                        let raw = buffer[..read.min(buffer.len())].to_vec();
+                        let len = read.min(WIRE_LEN);
                         if debug {
-                            eprintln!("ak820-live: 04 02 ACK raw16={}", hex_preview(&raw));
+                            eprintln!(
+                                "ak820-live: 04 02 ACK raw16={}",
+                                hex_preview(&buffer[..len])
+                            );
                         }
-                        PollReply::Report { raw, entries: None }
+                        PollReply::Report {
+                            raw: buffer,
+                            raw_len: len as u8,
+                            entries: None,
+                        }
                     }
                     Some(Err(error)) => {
-                        let message = format!("{path}: {error}");
+                        let message = format!("{}: {error}", self.path.as_deref().unwrap_or("-"));
                         self.device = None;
+                        self.path = None;
                         PollReply::Error(message)
                     }
                     None => PollReply::NoDevice,
@@ -571,19 +756,24 @@ impl ColorSource for HidSource {
         let read = self
             .device
             .as_ref()
-            .map(|(device, _)| device.get_feature_report(&mut buffer));
+            .map(|device| device.get_feature_report(&mut buffer));
         match read {
             Some(Ok(read)) => {
-                let raw = buffer[..read.min(buffer.len())].to_vec();
-                let entries = decode_color_report(&raw);
+                let len = read.min(WIRE_LEN);
+                let entries = decode_color_report_fixed(&buffer[..len]);
                 if let QueryPhase::Reading { .. } = self.phase {
                     self.phase = next_query_phase(self.phase, entries.is_some());
                 }
-                PollReply::Report { raw, entries }
+                PollReply::Report {
+                    raw: buffer,
+                    raw_len: len as u8,
+                    entries,
+                }
             }
             Some(Err(error)) => {
-                let message = format!("{path}: {error}");
+                let message = format!("{}: {error}", self.path.as_deref().unwrap_or("-"));
                 self.device = None;
+                self.path = None;
                 self.phase = QueryPhase::Idle;
                 PollReply::Error(message)
             }
@@ -593,6 +783,7 @@ impl ColorSource for HidSource {
 
     fn release(&mut self) {
         self.device = None;
+        self.path = None;
         self.phase = QueryPhase::Idle;
     }
 }
@@ -623,6 +814,7 @@ pub const fn live_key_count() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::decode_color_report;
 
     fn decode_hex(s: &str) -> Vec<u8> {
         super::decode_hex(s).expect("valid hex")
@@ -636,7 +828,8 @@ mod tests {
         fn poll_impl(&mut self) -> PollReply {
             self.calls.fetch_add(1, Ordering::SeqCst);
             PollReply::Report {
-                raw: vec![0u8; 65],
+                raw: [0u8; WIRE_LEN],
+                raw_len: WIRE_LEN as u8,
                 entries: None,
             }
         }
@@ -668,10 +861,17 @@ mod tests {
         }
         impl ColorSource for ScriptedSource {
             fn poll(&mut self) -> PollReply {
-                let raw = self.frames[self.index % self.frames.len()].clone();
+                let frame = &self.frames[self.index % self.frames.len()];
+                let len = frame.len().min(WIRE_LEN);
+                let mut raw = [0u8; WIRE_LEN];
+                raw[..len].copy_from_slice(&frame[..len]);
                 self.index += 1;
-                let entries = decode_color_report(&raw);
-                PollReply::Report { raw, entries }
+                let entries = decode_color_report_fixed(&raw[..len]);
+                PollReply::Report {
+                    raw,
+                    raw_len: len as u8,
+                    entries,
+                }
             }
         }
         let mut source = ScriptedSource { frames, index: 0 };
@@ -801,6 +1001,83 @@ mod tests {
         fn poll(&mut self) -> PollReply {
             self.poll_impl()
         }
+    }
+
+    #[test]
+    fn poller_wakes_gui_only_while_active_on_new_cycles() {
+        use std::sync::atomic::AtomicU64;
+
+        struct RedSource {
+            index: usize,
+            frames: Vec<Vec<u8>>,
+        }
+        impl ColorSource for RedSource {
+            fn poll(&mut self) -> PollReply {
+                let frame = &self.frames[self.index % self.frames.len()];
+                let len = frame.len().min(WIRE_LEN);
+                let mut raw = [0u8; WIRE_LEN];
+                raw[..len].copy_from_slice(&frame[..len]);
+                self.index += 1;
+                let entries = decode_color_report_fixed(&raw[..len]);
+                PollReply::Report {
+                    raw,
+                    raw_len: len as u8,
+                    entries,
+                }
+            }
+        }
+
+        let shared = shared();
+        let pause = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake_calls = Arc::new(AtomicU64::new(0));
+        let wake_calls_thread = wake_calls.clone();
+        let wake: Wake = Arc::new(move || {
+            wake_calls_thread.fetch_add(1, Ordering::SeqCst);
+        });
+        let mut source = RedSource {
+            index: 0,
+            frames: STATIC_RED_REPLAY_FRAMES
+                .iter()
+                .map(|hex| decode_hex(hex))
+                .collect(),
+        };
+        let thread_shared = shared.clone();
+        let thread_pause = pause.clone();
+        let thread_active = active.clone();
+        let thread_stop = stop.clone();
+        let handle = thread::spawn(move || {
+            poll_loop_with_wake(
+                &thread_shared,
+                &thread_pause,
+                &thread_active,
+                &thread_stop,
+                &mut source,
+                Some(wake.as_ref()),
+            );
+        });
+
+        thread::sleep(Duration::from_millis(120));
+        assert_eq!(wake_calls.load(Ordering::SeqCst), 0);
+        active.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(260));
+        assert!(
+            wake_calls.load(Ordering::SeqCst) > 0,
+            "poller did not wake the GUI when new colour cycles arrived"
+        );
+        active.store(false, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(100));
+        let settled = wake_calls.load(Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(180));
+        assert_eq!(
+            wake_calls.load(Ordering::SeqCst),
+            settled,
+            "poller kept waking the GUI while hidden/inactive"
+        );
+
+        stop.store(true, Ordering::SeqCst);
+        handle.join().unwrap();
     }
 
     #[test]

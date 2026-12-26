@@ -223,17 +223,18 @@ pub const COLOR_REPORT_PAYLOAD_LEN: usize = COLOR_REPORT_LEN - 1;
 /// The complete live colour table covers `0x00..=0x8F` in nine 16-entry
 /// blocks returned cyclically by the device (~6 Hz full cycles).
 pub const COLOR_TABLE_ENTRIES: usize = 144;
+/// Records (`[light_index, R, G, B]`) in one colour block report.
+pub const COLOR_BLOCK_ENTRIES: usize = 16;
 /// Number of physical LED keys reported in the live colour table (81 keys from
 /// the vendor `rgb-keyboard.xml`; the extra live address `0x6E` is not a key).
 pub const COLOR_KEY_COUNT: usize = 81;
 
-/// Decodes one `GET_FEATURE` colour block: 16 `[index, R, G, B]` records whose
-/// indices are sequential and aligned to a 16-entry block (`0x00`, `0x10`, …
-/// `0x80`). Accepts both the 65-byte Windows report (`0x00` report ID +
-/// payload) and the 64-byte payload returned by Linux hidraw for unnumbered
-/// feature reports. Returns `None` for ACK replies (`04 20`/`04 02`/`04 f5`
-/// echoes) and malformed reports.
-pub fn decode_color_report(report: &[u8]) -> Option<Vec<(u8, [u8; 3])>> {
+/// Decodes one `GET_FEATURE` colour block into a fixed-size stack array so
+/// hot polling paths avoid per-report heap allocation. Accepts both the
+/// 65-byte Windows report (`0x00` report ID + payload) and the 64-byte payload
+/// returned by Linux hidraw for unnumbered feature reports. Returns `None` for
+/// ACK replies (`04 20`/`04 02`/`04 f5` echoes) and malformed reports.
+pub fn decode_color_report_fixed(report: &[u8]) -> Option<[(u8, [u8; 3]); COLOR_BLOCK_ENTRIES]> {
     let payload = match report.len() {
         COLOR_REPORT_LEN if report[0] == REPORT_ID => &report[1..],
         COLOR_REPORT_PAYLOAD_LEN => report,
@@ -243,23 +244,33 @@ pub fn decode_color_report(report: &[u8]) -> Option<Vec<(u8, [u8; 3])>> {
     if !base.is_multiple_of(16) || base > 0x80 {
         return None;
     }
-    let mut entries = Vec::with_capacity(16);
-    for index in 0..16 {
+    let mut entries = [(0u8, [0u8; 3]); COLOR_BLOCK_ENTRIES];
+    for (index, entry) in entries.iter_mut().enumerate() {
         let offset = 4 * index;
         let expected = base.wrapping_add(index as u8);
         if payload[offset] != expected {
             return None;
         }
-        entries.push((
+        *entry = (
             expected,
             [
                 payload[offset + 1],
                 payload[offset + 2],
                 payload[offset + 3],
             ],
-        ));
+        );
     }
     Some(entries)
+}
+
+/// Decodes one `GET_FEATURE` colour block: 16 `[index, R, G, B]` records whose
+/// indices are sequential and aligned to a 16-entry block (`0x00`, `0x10`, …
+/// `0x80`). Accepts both the 65-byte Windows report (`0x00` report ID +
+/// payload) and the 64-byte payload returned by Linux hidraw for unnumbered
+/// feature reports. Returns `None` for ACK replies (`04 20`/`04 02`/`04 f5`
+/// echoes) and malformed reports.
+pub fn decode_color_report(report: &[u8]) -> Option<Vec<(u8, [u8; 3])>> {
+    decode_color_report_fixed(report).map(|entries| entries.to_vec())
 }
 
 /// Whether the selected effect accepts the single-colour mode. The captured

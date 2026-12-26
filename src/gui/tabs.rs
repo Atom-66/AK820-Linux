@@ -1,6 +1,7 @@
 //! Overview, Lighting, Settings, Diagnostics and About tab bodies.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Stroke};
@@ -61,16 +62,16 @@ impl PreviewSource {
 /// fresh table stays dark (`None`) instead of showing simulated colours; only
 /// offline (no device) may invoke the simulated palette.
 pub fn preview_key_color(
-    live: Option<&BTreeMap<String, [u8; 3]>>,
+    live: Option<&[[u8; 3]; protocol::COLOR_TABLE_ENTRIES]>,
     device_connected: bool,
     key_id: &str,
     simulate: impl FnOnce() -> [u8; 3],
 ) -> (PreviewSource, Option<[u8; 3]>) {
-    if let Some(map) = live {
-        (
-            PreviewSource::LiveKeyboard,
-            Some(map.get(key_id).copied().unwrap_or([0, 0, 0])),
-        )
+    if let Some(colors) = live {
+        let rgb = protocol::gui_key_light_index(key_id)
+            .map(|index| colors[index as usize])
+            .unwrap_or([0, 0, 0]);
+        (PreviewSource::LiveKeyboard, Some(rgb))
     } else if device_connected {
         (PreviewSource::WaitingForLive, None)
     } else {
@@ -363,7 +364,7 @@ impl GuiApp {
         let direction = self.profile.config.direction;
         let base = lighting::parse_hex(&self.profile.config.rgb_color).unwrap_or([255, 122, 0]);
         let t = ctx.input(|input| input.time) as f32;
-        let ids = model::all_key_ids();
+        let ids = model::key_ids();
         let total = ids.len();
         let positions = model::key_positions();
         let reactive = lighting::is_reactive_mode(mode);
@@ -394,11 +395,11 @@ impl GuiApp {
         // stays unlit and waits instead of showing a simulated palette.
         // Simulated palettes are only allowed offline (no device) and are
         // clearly badged OFFLINE FALLBACK.
-        let live_state = self.live_status();
-        let live = self.live_colors();
+        let live_state = self.live_summary();
+        let live = self.live_colors_table();
         let device_connected =
-            self.is_connected() || live_state.connected || live_state.device_path.is_some();
-        let mut colors = BTreeMap::new();
+            self.is_connected() || live_state.connected || live_state.has_device_path;
+        let mut colors: BTreeMap<&'static str, Color32> = BTreeMap::new();
         let preview_source = if live.is_some() {
             PreviewSource::LiveKeyboard
         } else if device_connected {
@@ -429,17 +430,10 @@ impl GuiApp {
                 }
             });
             if let Some(shown) = shown {
-                colors.insert(
-                    (*id).to_owned(),
-                    Color32::from_rgb(shown[0], shown[1], shown[2]),
-                );
+                colors.insert(*id, Color32::from_rgb(shown[0], shown[1], shown[2]));
             }
         }
         if std::env::var_os("AK820_LIVE_DEBUG").is_some() {
-            let live_keys = live
-                .as_ref()
-                .map(|map| map.values().filter(|rgb| **rgb != [0, 0, 0]).count())
-                .unwrap_or(0);
             let status = format!(
                 "live_connected={} using_fallback={} source={} device_connected={} transport={:?} keys_live={} error={}",
                 preview_source.live_connected(),
@@ -447,7 +441,7 @@ impl GuiApp {
                 preview_source.color_source(),
                 device_connected,
                 live_state.transport,
-                live_keys,
+                live_state.lit_keys,
                 live_state.error.as_deref().unwrap_or("-"),
             );
             if self.last_preview_debug.as_deref() != Some(status.as_str()) {
@@ -460,20 +454,20 @@ impl GuiApp {
             }
         }
         let animated = mode != 0 && mode != 1;
-        if animated || live.is_some() {
+        // Only animate locally rendered fallback palettes. Live tables wake
+        // the GUI from the poller when a new full cycle arrives; hidden,
+        // minimized or inactive windows schedule no periodic repaints at all.
+        if self.live_active.load(Ordering::Relaxed)
+            && preview_source == PreviewSource::OfflineFallback
+            && animated
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
-        }
-        if preview_source != PreviewSource::LiveKeyboard {
-            // Keep repainting while waiting for live data or showing the
-            // offline preview so a newly connected keyboard switches over
-            // without needing mouse movement.
-            ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
         let now = DateTime::now_local();
         let clock_text = format!("{:02}:{:02}", now.hour, now.minute);
-        let empty_badges = BTreeMap::new();
-        let empty_changed = BTreeSet::new();
-        let empty_selected = BTreeSet::new();
+        let empty_badges: BTreeMap<&'static str, String> = BTreeMap::new();
+        let empty_changed: BTreeSet<&'static str> = BTreeSet::new();
+        let empty_selected: BTreeSet<&'static str> = BTreeSet::new();
 
         let available = ui.available_width();
         let left_w = 205.0;
@@ -484,7 +478,7 @@ impl GuiApp {
         let mut apply = false;
         let mut save_only = false;
         let mut settings_changed = false;
-        let mut clicked_key: Option<String> = None;
+        let mut clicked_key: Option<&'static str> = None;
         let mut color_mode_click: Option<u8> = None;
         let supports_single = protocol::light_mode_supports_single(mode);
 
@@ -886,7 +880,7 @@ impl GuiApp {
             }
         }
         if let Some(clicked) = clicked_key {
-            if let Some((x, y)) = positions.get(clicked.as_str()).copied() {
+            if let Some((x, y)) = positions.get(clicked).copied() {
                 self.preview_pulse_origin = (x, y);
                 self.preview_pulse_started = Some(Instant::now());
                 ctx.request_repaint();
@@ -1352,7 +1346,7 @@ impl GuiApp {
         let mut refresh = false;
         let mut test_conn = false;
         let mut copy_report = false;
-        let live = self.live_status();
+        let live = self.live_summary();
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 section_title(ui, tr!(lang, "Connection and tests"));
@@ -1421,7 +1415,7 @@ impl GuiApp {
                         lang,
                         "{} frames received · {} keys tracked · {} cycles",
                         live.frames,
-                        live.lit_keys(),
+                        live.lit_keys,
                         live.cycles
                     ))
                     .size(11.5)
@@ -2215,10 +2209,15 @@ mod preview_tests {
     #[test]
     fn live_colours_win_verbatim_for_every_effect_and_colour_mode() {
         let state = live_red_state();
-        let live = state.key_colors();
-        let ids = model::all_key_ids();
-        assert_eq!(live.len(), 81);
-        assert!(live.values().all(|rgb| *rgb == [0xa8, 0, 0]));
+        let live = state.colors;
+        let ids = model::key_ids();
+        assert_eq!(
+            ids.iter()
+                .filter(|id| protocol::gui_key_light_index(id).is_some())
+                .count(),
+            81
+        );
+        assert!(state.key_colors().values().all(|rgb| *rgb == [0xa8, 0, 0]));
         let simulated_calls = Cell::new(0usize);
         for mode in 0..20u8 {
             for color_mode in [0u8, 1] {
@@ -2243,7 +2242,9 @@ mod preview_tests {
                     assert!(source.live_connected());
                     assert!(!source.using_fallback());
                     assert_eq!(source.badge(), "Live from keyboard");
-                    let expected = live.get(*id).copied().unwrap_or([0, 0, 0]);
+                    let expected = protocol::gui_key_light_index(id)
+                        .map(|index| live[index as usize])
+                        .unwrap_or([0, 0, 0]);
                     assert_eq!(rgb, Some(expected), "mode {mode} cm {color_mode} key {id}");
                 }
             }

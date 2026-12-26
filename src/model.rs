@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -163,26 +164,44 @@ pub const KEY_ROWS: [&[Keycap]; 6] = [
     ],
 ];
 
+/// Static list of all physical key ids in layout order (cached, no allocation
+/// per draw frame).
+pub fn key_ids() -> &'static [&'static str] {
+    static IDS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        KEY_ROWS
+            .iter()
+            .flat_map(|row| row.iter().map(|key| key.id))
+            .collect()
+    })
+}
+
 pub fn all_key_ids() -> Vec<&'static str> {
-    KEY_ROWS
-        .iter()
-        .flat_map(|row| row.iter().map(|key| key.id))
-        .collect()
+    key_ids().to_vec()
+}
+
+/// Maps a stored key id back to its static layout id without cloning.
+pub fn key_id_static(id: &str) -> Option<&'static str> {
+    key_ids().iter().copied().find(|key| *key == id)
 }
 
 /// Normalized physical key centres (`x`, `y` in `0..=1`, left-to-right,
 /// top-to-bottom) derived from the 75% layout geometry. Used by the RGB
-/// preview so effect axes follow columns/rows of the real keyboard.
-pub fn key_positions() -> BTreeMap<&'static str, (f32, f32)> {
-    let mut map = BTreeMap::new();
-    for row in KEY_ROWS {
-        for key in row {
-            let x = (key.x + key.width * 0.5) / KEYBOARD_UNITS;
-            let y = (key.y + 0.5) / KEYBOARD_HEIGHT_UNITS;
-            map.insert(key.id, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+/// preview so effect axes follow columns/rows of the real keyboard. Computed
+/// once and cached because the preview redraws every frame.
+pub fn key_positions() -> &'static BTreeMap<&'static str, (f32, f32)> {
+    static POSITIONS: OnceLock<BTreeMap<&'static str, (f32, f32)>> = OnceLock::new();
+    POSITIONS.get_or_init(|| {
+        let mut map = BTreeMap::new();
+        for row in KEY_ROWS {
+            for key in row {
+                let x = (key.x + key.width * 0.5) / KEYBOARD_UNITS;
+                let y = (key.y + 0.5) / KEYBOARD_HEIGHT_UNITS;
+                map.insert(key.id, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+            }
         }
-    }
-    map
+        map
+    })
 }
 
 /// Keymap layer selected in the GUI.

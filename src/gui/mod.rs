@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use crate::autostart;
 use crate::config::Config;
 use crate::device;
-use crate::live_rgb::{self, LiveRgbState, SharedLive};
+use crate::live_rgb::{self, SharedLive};
 use crate::model::{
     self, profile_json_path, profiles_dir, sanitize_profile_name, KeyAction, Layer, ProfileData,
 };
@@ -297,7 +297,15 @@ impl TftState {
         if self.frame_index >= total {
             self.frame_index = 0;
         }
-        if self.playing && total > 1 {
+        // Pause playback and stop scheduling repaints while the window is
+        // hidden, minimized or occluded/unfocused so the app sleeps in tray.
+        let visible = ctx.input(|input| {
+            let viewport = input.viewport();
+            viewport.minimized != Some(true)
+                && viewport.visible().unwrap_or(true)
+                && (viewport.occluded != Some(true) || viewport.focused == Some(true))
+        });
+        if visible && self.playing && total > 1 {
             let delay = self.doc.frames[self.frame_index].delay_ms.max(20);
             let elapsed = self.last_frame_at.elapsed().as_millis() as u32;
             if elapsed >= delay {
@@ -605,11 +613,14 @@ impl GuiApp {
         let live_stop = Arc::new(AtomicBool::new(false));
         // Reading GET_FEATURE is not a write: live preview stays available in
         // dry-run too (dry-run only suppresses outgoing command frames).
+        let wake_ctx = cc.egui_ctx.clone();
+        let wake: live_rgb::Wake = Arc::new(move || wake_ctx.request_repaint());
         live_rgb::spawn(
             live_rgb.clone(),
             live_pause.clone(),
             live_active.clone(),
             live_stop.clone(),
+            Some(wake),
         );
         let effective_start_hidden = start_hidden && can_hide_to_tray;
         let mut app = Self {
@@ -731,27 +742,23 @@ impl GuiApp {
         self.settings.language
     }
 
-    /// Live colours when the poller has a fresh full table; empty otherwise.
-    /// Reads are allowed in dry-run too (dry-run only blocks writes).
-    pub fn live_colors(&self) -> Option<std::collections::BTreeMap<String, [u8; 3]>> {
+    /// Fresh live colour table (144 entries) when the poller has a complete,
+    /// fresh table; empty otherwise. Copies the fixed table without allocating
+    /// per-key maps or Strings on every GUI frame. Reads are allowed in
+    /// dry-run too (dry-run only blocks writes).
+    pub fn live_colors_table(&self) -> Option<[[u8; 3]; protocol::COLOR_TABLE_ENTRIES]> {
         let state = self.live_rgb.lock().ok()?;
-        if !state.connected || !state.ready {
+        if !state.live_connected() {
             return None;
         }
-        if !state
-            .last_update
-            .map(|at| at.elapsed() <= Duration::from_millis(live_rgb::LIVE_FRESH_MS))
-            .unwrap_or(false)
-        {
-            return None;
-        }
-        Some(state.key_colors())
+        Some(state.colors)
     }
 
-    pub fn live_status(&self) -> LiveRgbState {
+    /// Lightweight live status snapshot for GUI frames.
+    pub fn live_summary(&self) -> live_rgb::LiveSummary {
         self.live_rgb
             .lock()
-            .map(|state| state.clone())
+            .map(|state| state.summary())
             .unwrap_or_default()
     }
 

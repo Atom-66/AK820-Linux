@@ -17,10 +17,18 @@ use super::theme::*;
 use super::GuiApp;
 
 fn paint_keys() -> Vec<&'static str> {
-    model::all_key_ids()
-        .into_iter()
+    model::key_ids()
+        .iter()
+        .copied()
         .filter(|key| protocol::gui_key_light_index(key).is_some())
         .collect()
+}
+
+fn paint_key_count() -> usize {
+    model::key_ids()
+        .iter()
+        .filter(|key| protocol::gui_key_light_index(key).is_some())
+        .count()
 }
 
 const GROUP_WASD: [&str; 4] = ["w", "a", "s", "d"];
@@ -112,21 +120,25 @@ impl GuiApp {
         let mut clear_all = false;
         let mut save_profile = false;
         let mut send = false;
-        let mut painted_key: Option<String> = None;
+        let mut painted_key: Option<&'static str> = None;
 
-        let colors: BTreeMap<String, Color32> = self
-            .profile
-            .per_key_rgb
+        let colors: BTreeMap<&'static str, Color32> = model::key_ids()
             .iter()
-            .filter_map(|(key, hex)| {
-                lighting::parse_hex(hex)
-                    .map(|rgb| (key.clone(), Color32::from_rgb(rgb[0], rgb[1], rgb[2])))
+            .filter_map(|key| {
+                self.profile
+                    .per_key_rgb
+                    .get(*key)
+                    .and_then(|hex| lighting::parse_hex(hex))
+                    .map(|rgb| (*key, Color32::from_rgb(rgb[0], rgb[1], rgb[2])))
             })
             .collect();
-        let badges = BTreeMap::new();
-        let changed = std::collections::BTreeSet::new();
-        let selected: std::collections::BTreeSet<String> =
-            self.perkey_selected.iter().cloned().collect();
+        let badges: BTreeMap<&'static str, String> = BTreeMap::new();
+        let changed: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
+        let selected: std::collections::BTreeSet<&'static str> = model::key_ids()
+            .iter()
+            .copied()
+            .filter(|key| self.perkey_selected.contains(*key))
+            .collect();
 
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -136,7 +148,7 @@ impl GuiApp {
                         lang,
                         "Saved: {}/{} LED keys",
                         self.profile.per_key_rgb.len(),
-                        paint_keys().len()
+                        paint_key_count()
                     ))
                     .size(11.5)
                     .color(MUTED),
@@ -177,7 +189,8 @@ impl GuiApp {
         });
 
         if let Some(key) = painted_key {
-            if protocol::gui_key_light_index(&key).is_some() {
+            if protocol::gui_key_light_index(key).is_some() {
+                let key = key.to_owned();
                 self.perkey_apply_color(std::slice::from_ref(&key), self.perkey_eraser);
             }
         }

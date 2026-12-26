@@ -21,14 +21,15 @@ use crate::model::{
 use super::theme::{ACCENT, BORDER, BORDER_STRONG, CARD, KEY_BG, MUTED, ON_ACCENT, TEXT};
 
 pub struct KeyboardRender<'a> {
-    /// Per-key fill overrides (`Keycap::id` → colour).
-    pub colors: &'a BTreeMap<String, Color32>,
+    /// Per-key fill overrides (`Keycap::id` → colour). Keys are static layout
+    /// ids so redraws do not allocate per-key Strings.
+    pub colors: &'a BTreeMap<&'static str, Color32>,
     /// Optional short badge shown under the key label.
-    pub badges: &'a BTreeMap<String, String>,
+    pub badges: &'a BTreeMap<&'static str, String>,
     /// Keys modified from their default mapping (accent marker dot).
-    pub changed: &'a BTreeSet<String>,
+    pub changed: &'a BTreeSet<&'static str>,
     /// Selected key ids.
-    pub selected: &'a BTreeSet<String>,
+    pub selected: &'a BTreeSet<&'static str>,
     /// Whether clicks and drags are reported.
     pub interactive: bool,
     /// Optional TFT preview texture shown inside the TFT tile.
@@ -41,9 +42,9 @@ pub struct KeyboardRender<'a> {
 
 #[derive(Default)]
 pub struct KeyboardInteraction {
-    pub clicked: Option<String>,
-    pub painted: Option<String>,
-    pub hovered: Option<String>,
+    pub clicked: Option<&'static str>,
+    pub painted: Option<&'static str>,
+    pub hovered: Option<&'static str>,
 }
 
 fn luminance(color: Color32) -> f32 {
@@ -70,13 +71,13 @@ fn legend_color(color: Color32) -> Color32 {
     }
 }
 
-fn truncate(text: &str, max_chars: usize) -> String {
+fn truncate(text: &str, max_chars: usize) -> std::borrow::Cow<'_, str> {
     if text.chars().count() <= max_chars {
-        text.to_owned()
+        std::borrow::Cow::Borrowed(text)
     } else {
         let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
         out.push('…');
-        out
+        std::borrow::Cow::Owned(out)
     }
 }
 
@@ -212,7 +213,8 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
             let cap_gap = unit * cap_gap_units;
             let cap_height = unit * cap_height_units;
 
-            let mut key_rects: Vec<(&'static str, Keycap, Rect)> = Vec::new();
+            let mut key_rects: Vec<(&'static str, Keycap, Rect)> =
+                Vec::with_capacity(KEY_ROWS.iter().map(|row| row.len()).sum());
             for row in KEY_ROWS {
                 for key in row {
                     let rect = Rect::from_min_size(
@@ -241,13 +243,13 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
                     || response.clicked()
                     || response.dragged());
             if pointer_down {
-                interaction.painted = hovered_id.map(str::to_owned);
+                interaction.painted = hovered_id;
             }
             if render.interactive && response.clicked() {
-                interaction.clicked = hovered_id.map(str::to_owned);
+                interaction.clicked = hovered_id;
             }
             interaction.hovered = if render.interactive && response.hovered() {
-                hovered_id.map(str::to_owned)
+                hovered_id
             } else {
                 None
             };
@@ -256,7 +258,7 @@ pub fn show(ui: &mut egui::Ui, render: &KeyboardRender<'_>) -> KeyboardInteracti
 
             for (id, key, rect) in &key_rects {
                 let selected = render.selected.contains(*id);
-                let hovered = interaction.hovered.as_deref() == Some(*id);
+                let hovered = interaction.hovered == Some(*id);
                 let key_color = render.colors.get(*id).copied();
                 let base_fill = key_color
                     .map(|color| blend(KEY_BG, color, 0.55))

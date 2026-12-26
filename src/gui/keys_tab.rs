@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, RichText, Stroke};
 
-use crate::model::{EventKind, KeyAction, Layer, Macro, MacroEvent, PlaybackMode, KEY_ROWS};
+use crate::model::{self, EventKind, KeyAction, Layer, Macro, MacroEvent, PlaybackMode, KEY_ROWS};
 use crate::protocol;
 
 use super::i18n::{localize_summary, tr, trf};
@@ -382,7 +382,7 @@ impl GuiApp {
         self.handle_key_capture(&ctx);
         self.record_macro_events(&ctx);
 
-        let mut clicked_key: Option<String> = None;
+        let mut clicked_key: Option<&'static str> = None;
         let mut layer_changed = false;
         let mut restore_key = false;
         let mut restore_all = false;
@@ -427,17 +427,25 @@ impl GuiApp {
                 });
             });
             let layer_map = self.profile.keymap.layer(self.layer);
-            let changed: BTreeSet<String> = layer_map.keys().cloned().collect();
-            let mut badges = BTreeMap::new();
-            for (key, action) in layer_map {
-                let summary = localize_summary(lang, &action.summary(&self.profile.macros));
-                badges.insert(key.clone(), truncate(&summary, 9));
+            let changed: BTreeSet<&'static str> = model::key_ids()
+                .iter()
+                .copied()
+                .filter(|key| layer_map.contains_key(*key))
+                .collect();
+            let mut badges: BTreeMap<&'static str, String> = BTreeMap::new();
+            for id in model::key_ids() {
+                if let Some(action) = layer_map.get(*id) {
+                    let summary = localize_summary(lang, &action.summary(&self.profile.macros));
+                    badges.insert(*id, truncate(&summary, 9));
+                }
             }
             let colors = BTreeMap::new();
-            let mut selected = BTreeSet::new();
-            if let Some(key) = &self.selected_key {
-                selected.insert(key.clone());
-            }
+            let selected: BTreeSet<&'static str> = self
+                .selected_key
+                .as_deref()
+                .and_then(model::key_id_static)
+                .into_iter()
+                .collect();
             ui.add_space(4.0);
             let render = KeyboardRender {
                 colors: &colors,
@@ -473,7 +481,7 @@ impl GuiApp {
             }
         }
         if let Some(key) = clicked_key {
-            self.select_key(&key);
+            self.select_key(key);
         }
         if restore_key {
             if let Some(key) = self.selected_key.clone() {
