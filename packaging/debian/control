@@ -9,7 +9,7 @@ Depends: libc6, libgcc-s1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6
 Recommends: systemd
 Conflicts: ak820ctl (<< 0.3.0)
 Replaces: ak820ctl (<< 0.3.0)
-Homepage: https://ak820.atomicmc.pl
+Homepage: https://ak820.atomcode.pl
 Description: AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
  AK820-Linux provides a lightweight native egui GUI (ak820-linux) and a small
  CLI (ak820ctl) for the Ajazz AK820 Pro keyboard, covering RGB lighting, the

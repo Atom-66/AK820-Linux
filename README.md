@@ -11,7 +11,7 @@
 **A native Linux desktop app (GUI + lightweight CLI) for the Ajazz AK820 Pro keyboard.**
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
-[![Website](https://img.shields.io/badge/website-ak820.atomicmc.pl-21d5c7.svg)](https://ak820.atomicmc.pl/)
+[![Website](https://img.shields.io/badge/website-ak820.atomcode.pl-21d5c7.svg)](https://ak820.atomcode.pl/)
 
 </div>
 
@@ -48,7 +48,7 @@ keyboard's vendor HID feature reports and provides:
   daemon: one-shot sync at login and on keyboard plug-in via udev (no
   repeating schedule; the keyboard RTC keeps time on its own).
 
-Website: <https://ak820.atomicmc.pl> · Protocol:
+Website: <https://ak820.atomcode.pl> · Protocol:
 [PROTOCOL.md](PROTOCOL.md). Frames were reconstructed from static analysis of
 the vendor Windows installer; no vendor binaries or assets are part of this
 repository. Verified on a wired Ajazz AK820 Pro (`0C45:8009`, usage page
@@ -62,10 +62,10 @@ web icon set and installed under the `ak820-linux` icon name.
 
 ## Install (one command)
 
-The official installer is served at <https://ak820.atomicmc.pl/install.sh>:
+The official installer is served at <https://ak820.atomcode.pl/install.sh>:
 
 ```sh
-curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
+curl -fsSL https://ak820.atomcode.pl/install.sh | bash
 ```
 
 It resolves the latest stable GitHub Release, verifies the Ed25519 signature
@@ -85,14 +85,14 @@ same command updates safely and keeps `~/.config/ak820-linux`.
 
 ```sh
 # Uninstall (keeps ~/.config/ak820-linux)
-curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
+curl -fsSL https://ak820.atomcode.pl/install.sh | bash -s -- --uninstall
 
 # Uninstall and remove ~/.config/ak820-linux (and legacy ~/.config/ak820ctl)
-curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
+curl -fsSL https://ak820.atomcode.pl/install.sh | bash -s -- --uninstall --purge
 ```
 
 Read the script first if you prefer: `curl -fsSL
-https://ak820.atomicmc.pl/install.sh | less` or [install.sh](install.sh).
+https://ak820.atomcode.pl/install.sh | less` or [install.sh](install.sh).
 Manual packages are attached to every stable
 [GitHub Release](https://github.com/Atom-66/AK820-Linux/releases):
 `ak820-linux-<ver>-1-x86_64.pkg.tar.zst`, `ak820-linux_<ver>_amd64.deb`,

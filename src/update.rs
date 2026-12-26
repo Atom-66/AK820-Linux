@@ -1130,7 +1130,7 @@ mod tests {
 
     #[test]
     fn plain_release_notes_strips_markdown_markers() {
-        let markdown = "## Nowości\n\n- **Auto** tray `X` → 0x02\n- [Strona](https://ak820.atomicmc.pl)\n\n```sh\ncargo test --features gui\n```\n\n# Nagłówek\n> cytat\n";
+        let markdown = "## Nowości\n\n- **Auto** tray `X` → 0x02\n- [Strona](https://ak820.atomcode.pl)\n\n```sh\ncargo test --features gui\n```\n\n# Nagłówek\n> cytat\n";
         let plain = plain_release_notes(markdown);
         assert!(!plain.contains("##"));
         assert!(!plain.contains("```"));
@@ -1141,7 +1141,7 @@ mod tests {
         assert!(plain.contains("Nowości"));
         assert!(plain.contains("• Auto tray X -> 0x02"));
         assert!(plain.contains("• Auto tray X"));
-        assert!(plain.contains("Strona (https://ak820.atomicmc.pl)"));
+        assert!(plain.contains("Strona (https://ak820.atomcode.pl)"));
         assert!(plain.contains("cargo test --features gui"));
         assert!(!plain.contains("> cytat"));
         assert!(plain.contains("cytat"));

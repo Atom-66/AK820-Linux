@@ -1737,8 +1737,8 @@ impl GuiApp {
                 );
                 ui.separator();
                 ui.hyperlink_to(
-                    tr!(lang, "Website: ak820.atomicmc.pl"),
-                    "https://ak820.atomicmc.pl",
+                    tr!(lang, "Website: ak820.atomcode.pl"),
+                    "https://ak820.atomcode.pl",
                 );
                 ui.separator();
                 ui.hyperlink_to(

@@ -6,7 +6,7 @@ Version:        0.7.6
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
-URL:            https://ak820.atomicmc.pl
+URL:            https://ak820.atomcode.pl
 Source0:        ak820-linux-%{version}-x86_64-linux.tar.gz
 BuildArch:      x86_64
 AutoReqProv:    no

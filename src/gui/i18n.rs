@@ -530,7 +530,7 @@ pub const ALL_TRANSLATIONS: &[(&str, &str)] = &[
     ("Version {} · GPL-3.0-or-later", "版本 {} · GPL-3.0-or-later"),
     ("Ajazz AK820 Pro configurator: RGB lighting, per-key RGB, 128×128 TFT screen, keys and macros, profiles, tray, autostart and updates verified with SHA-256 and Ed25519.", "Ajazz AK820 Pro 配置工具：RGB 灯光、单键 RGB、128×128 TFT 屏幕、按键与宏、配置文件、托盘、自启动，以及使用 SHA-256 和 Ed25519 验证的更新。"),
     ("GitHub: Atom-66/AK820-Linux", "GitHub: Atom-66/AK820-Linux"),
-    ("Website: ak820.atomicmc.pl", "网站：ak820.atomicmc.pl"),
+    ("Website: ak820.atomcode.pl", "网站：ak820.atomcode.pl"),
     ("Updates (GitHub Releases)", "更新（GitHub Releases）"),
     ("auto every 6 h", "每 6 小时自动检查"),
     ("auto disabled", "自动检查已禁用"),

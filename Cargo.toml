@@ -5,7 +5,7 @@ edition = "2021"
 description = "AK820-Linux — control Ajazz AK820 Pro backlight and TFT clock over USB HID"
 license = "GPL-3.0-or-later"
 readme = "README.md"
-homepage = "https://ak820.atomicmc.pl"
+homepage = "https://ak820.atomcode.pl"
 repository = "https://github.com/Atom-66/AK820-Linux"
 
 [lib]

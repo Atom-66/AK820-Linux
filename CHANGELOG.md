@@ -475,7 +475,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Official one-command installer at `https://ak820.atomicmc.pl/install.sh`
+- Official one-command installer at `https://ak820.atomcode.pl/install.sh`
   with Ed25519-signed `SHA256SUMS`, SHA-256 verification, native Arch
   `.pkg.tar.zst`, Fedora `.rpm` and Debian `.deb` packages, generic Linux
   tarball, `--uninstall` / `--purge`, idempotent upgrades and preserved user

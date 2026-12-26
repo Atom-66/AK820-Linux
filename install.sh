@@ -2,11 +2,11 @@
 # AK820-Linux — official one-command Linux installer.
 #
 # Install/update (always latest stable GitHub Release, no clone needed):
-#   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
+#   curl -fsSL https://ak820.atomcode.pl/install.sh | bash
 #
 # Uninstall (keeps user configuration):
-#   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
-#   curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
+#   curl -fsSL https://ak820.atomcode.pl/install.sh | bash -s -- --uninstall
+#   curl -fsSL https://ak820.atomcode.pl/install.sh | bash -s -- --uninstall --purge
 #
 # Options:
 #   --version <vX.Y.Z>   install a specific stable GitHub release tag (default: latest)
@@ -26,7 +26,7 @@ set -euo pipefail
 APP_NAME="AK820-Linux"
 APP_SLUG="ak820-linux"
 REPO="Atom-66/AK820-Linux"
-SITE="https://ak820.atomicmc.pl"
+SITE="https://ak820.atomcode.pl"
 APP_CMD="ak820ctl"
 GUI_CMD="ak820-linux"
 VERSION_ARG="--version"
@@ -58,11 +58,11 @@ usage() {
 AK820-Linux — official one-command Linux installer.
 
 Install/update to the latest stable GitHub Release:
-  curl -fsSL https://ak820.atomicmc.pl/install.sh | bash
+  curl -fsSL https://ak820.atomcode.pl/install.sh | bash
 
 Uninstall (keeps ~/.config/ak820-linux):
-  curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall
-  curl -fsSL https://ak820.atomicmc.pl/install.sh | bash -s -- --uninstall --purge
+  curl -fsSL https://ak820.atomcode.pl/install.sh | bash -s -- --uninstall
+  curl -fsSL https://ak820.atomcode.pl/install.sh | bash -s -- --uninstall --purge
 
 Options:
   --version <vX.Y.Z>   install a specific stable release tag (default: latest)

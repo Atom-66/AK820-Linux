@@ -63,11 +63,11 @@ REQUIRED_FILES = [
 
 HTML_PAGES = ["index.html", "pl/index.html", "404.html"]
 EXPECTED_CANONICAL = {
-    "index.html": "https://ak820.atomicmc.pl/",
-    "pl/index.html": "https://ak820.atomicmc.pl/pl/",
-    "404.html": "https://ak820.atomicmc.pl/404.html",
+    "index.html": "https://ak820.atomcode.pl/",
+    "pl/index.html": "https://ak820.atomcode.pl/pl/",
+    "404.html": "https://ak820.atomcode.pl/404.html",
 }
-INSTALL_CMD = "curl -fsSL https://ak820.atomicmc.pl/install.sh | bash"
+INSTALL_CMD = "curl -fsSL https://ak820.atomcode.pl/install.sh | bash"
 
 ATTR_RE = re.compile(r"""\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
 ID_RE = re.compile(r"""\bid\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
@@ -156,7 +156,7 @@ def main() -> int:
                 if not re.search(
                     r"""<meta\s+(?:property|name)=["']"""
                     + re.escape(meta)
-                    + r"""["']\s+content=["']https://ak820\.atomicmc\.pl/og-image\.png(?:\?v=[0-9]+)?["']""",
+                    + r"""["']\s+content=["']https://ak820\.atomcode\.pl/og-image\.png(?:\?v=[0-9]+)?["']""",
                     text,
                     re.I,
                 ):

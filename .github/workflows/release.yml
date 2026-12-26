@@ -248,7 +248,7 @@ jobs:
             echo "### Install on Garuda / Arch"
             echo
             echo '```sh'
-            echo "curl -fsSL https://ak820.atomicmc.pl/install.sh | bash"
+            echo "curl -fsSL https://ak820.atomcode.pl/install.sh | bash"
             echo '```'
           } > "$NOTES_FILE"
           cat "$NOTES_FILE"
