@@ -2,15 +2,22 @@
 #
 # 99-*.rules run after 73-seat-late.rules, which is what normally consumes
 # TAG+="uaccess", so the tag alone is too late here. Call the uaccess builtin
-# explicitly to apply the logind ACL to the hidraw node.
+# explicitly to apply the logind ACL to the hidraw node on every event (so
+# `udevadm trigger --action=change` also refreshes existing nodes).
 #
-# TAG+="systemd" + SYSTEMD_USER_WANTS starts the user-level oneshot service
-# ak820-sync.service when the keyboard is plugged in, so the TFT clock is
-# corrected without running any background daemon.
+# Only real attach events (`ACTION=="add"`) queue the user-level oneshot
+# service ak820-sync.service via SYSTEMD_USER_WANTS. The keyboard exposes
+# several hidraw collections, so ak820ctl debounces repeated starts and skips
+# the run entirely while the AK820-Linux GUI owns the device; there is no
+# background daemon.
 ACTION=="remove", GOTO="ak820_end"
 
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="800a", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fdfd", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="800a", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fdfd", TAG+="uaccess", RUN{builtin}+="uaccess", MODE="0660"
+
+ACTION=="add", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
+ACTION=="add", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="800a", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
+ACTION=="add", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fdfd", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"
 
 LABEL="ak820_end"

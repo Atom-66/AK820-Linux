@@ -5,6 +5,30 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.7] - 2026-12-27
+
+### Fixed
+
+- Startup sync vs GUI race: `ak820-sync.service` (`ak820ctl apply`) now skips
+  cleanly (exit 0) when the AK820-Linux GUI is running, and the GUI holds a
+  per-user presence lock (`$XDG_RUNTIME_DIR/ak820-linux/gui.lock`) for its
+  whole lifetime. A second GUI launch exits instead of opening the same HID
+  collections twice.
+- Every HID write sequence (`ak820ctl` commands, GUI transmissions, the GUI
+  live-preview poller) is serialized through an exclusive `flock`
+  transaction lock (`hid.lock`), so `ak820-sync.service` and the GUI can no
+  longer hit `ioctl (SFEATURE): Connection timed out` by writing at the same
+  time. The live poller backs off while a writer holds the lock.
+- `ak820ctl` waits up to 5 s for a freshly created hidraw node to appear and
+  become openable (enumeration + logind uaccess ACL) instead of failing
+  immediately with `cannot open /dev/hidrawN` at login or hot-plug; GUI
+  actions use a shorter 1.2 s readiness wait.
+- Duplicate `ak820ctl apply` starts (one udev event per hidraw collection
+  plus the startup timer) are debounced to one successful sync per 10 s
+  (`sync.stamp`; bypass with `AK820_FORCE_SYNC=1`). The udev rule now queues
+  the user sync service only on `ACTION=="add"` while keeping the uaccess
+  ACL lines effective for change events (`udevadm trigger --action=change`).
+
 ## [0.7.6] - 2026-12-26
 
 ### Fixed

@@ -4,7 +4,7 @@ use std::ffi::CString;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 
@@ -20,6 +20,15 @@ pub const TFT_CHUNK_DELAY_MS: u64 = 150;
 /// Vendor usage pages exposed by the AK820 Pro HID collections.
 pub const USAGE_PAGE_CONTROL: u16 = 0xff13;
 pub const USAGE_PAGE_SCREEN: u16 = 0xff68;
+
+/// How long `ak820ctl` waits for a hidraw node to appear and become openable
+/// (device enumeration + udev/logind uaccess ACL) before reporting an error.
+pub const OPEN_READY_TIMEOUT: Duration = Duration::from_millis(5000);
+/// Delay between device readiness attempts.
+pub const OPEN_RETRY_INTERVAL: Duration = Duration::from_millis(200);
+/// Shorter readiness wait for GUI actions so an absent keyboard does not
+/// stall the window or a button click.
+pub const GUI_OPEN_READY_TIMEOUT: Duration = Duration::from_millis(1200);
 
 /// A matching AK820 Pro HID interface, flattened for display/selection.
 #[derive(Debug, Clone)]
@@ -103,6 +112,75 @@ pub fn open_path(api: &HidApi, path: &str) -> Result<HidDevice, String> {
         .map_err(|e| format!("cannot open {path}: {e}"))
 }
 
+/// Retries `attempt` until it succeeds or `timeout` elapses, returning the
+/// last error. Used to ride out the short window after login/hot-plug where
+/// the hidraw node exists but is not yet accessible.
+pub fn retry_until<T>(
+    timeout: Duration,
+    interval: Duration,
+    mut attempt: impl FnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err(error);
+                }
+                thread::sleep(interval.min(deadline.saturating_duration_since(now)));
+            }
+        }
+    }
+}
+
+/// Opens the control collection, waiting briefly for hidraw readiness.
+///
+/// Returns the opened device together with the freshly enumerated interface
+/// list so callers (TFT screen selection, diagnostics) see the same devices.
+pub fn open_control_retry(
+    api: &mut HidApi,
+    device_path: Option<&str>,
+) -> Result<(HidDevice, Vec<Interface>), String> {
+    open_control_with_timeout(api, device_path, OPEN_READY_TIMEOUT, OPEN_RETRY_INTERVAL)
+}
+
+/// Opens the control collection with a shorter readiness wait (GUI actions).
+pub fn open_control_retry_gui(
+    api: &mut HidApi,
+    device_path: Option<&str>,
+) -> Result<(HidDevice, Vec<Interface>), String> {
+    open_control_with_timeout(
+        api,
+        device_path,
+        GUI_OPEN_READY_TIMEOUT,
+        OPEN_RETRY_INTERVAL,
+    )
+}
+
+pub fn open_control_with_timeout(
+    api: &mut HidApi,
+    device_path: Option<&str>,
+    timeout: Duration,
+    interval: Duration,
+) -> Result<(HidDevice, Vec<Interface>), String> {
+    retry_until(timeout, interval, || {
+        if let Some(path) = device_path {
+            let device = open_path(api, path)?;
+            return Ok((device, find_interfaces(api)));
+        }
+        api.refresh_devices()
+            .map_err(|e| format!("failed to enumerate HID devices: {e}"))?;
+        let interfaces = find_interfaces(api);
+        let interface = select_control(&interfaces).ok_or_else(|| {
+            "no Ajazz AK820 Pro HID interface found (check cable and udev rule)".to_owned()
+        })?;
+        let device = open_interface(api, interface)?;
+        Ok((device, interfaces))
+    })
+}
+
 /// Sends one report, followed by the `GET_FEATURE` read-back handshake when
 /// the vendor sequence requires it.
 pub fn send_frame(device: &HidDevice, frame: &Frame) -> Result<(), String> {
@@ -173,4 +251,41 @@ pub fn send_screen_upload(
     thread::sleep(Duration::from_millis(TFT_CHUNK_DELAY_MS));
     send_frame(control, &screen_upload_commit())?;
     Ok(chunks.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn retry_until_waits_for_a_late_device() {
+        let attempts = Cell::new(0);
+        let value = retry_until(Duration::from_millis(500), Duration::from_millis(5), || {
+            let seen = attempts.get() + 1;
+            attempts.set(seen);
+            if seen < 3 {
+                Err(format!(
+                    "cannot open /dev/hidraw9: device not ready ({seen})"
+                ))
+            } else {
+                Ok(42)
+            }
+        })
+        .unwrap();
+        assert_eq!(value, 42);
+        assert_eq!(attempts.get(), 3);
+    }
+
+    #[test]
+    fn retry_until_reports_the_last_error_after_timeout() {
+        let attempts = Cell::new(0);
+        let err = retry_until(Duration::from_millis(30), Duration::from_millis(5), || {
+            attempts.set(attempts.get() + 1);
+            Err::<(), String>(format!("attempt {}", attempts.get()))
+        })
+        .unwrap_err();
+        assert!(attempts.get() >= 2, "expected retries, got {err}");
+        assert!(err.starts_with("attempt "));
+    }
 }

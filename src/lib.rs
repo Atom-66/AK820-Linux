@@ -7,6 +7,7 @@ pub mod config;
 pub mod device;
 #[cfg(feature = "gui")]
 pub mod gui;
+pub mod hidlock;
 pub mod lighting;
 pub mod live_rgb;
 pub mod model;

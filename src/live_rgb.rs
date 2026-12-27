@@ -651,6 +651,21 @@ fn open_control() -> Result<Option<(HidDevice, String)>, String> {
 impl ColorSource for HidSource {
     fn poll(&mut self) -> PollReply {
         let debug = self.debug;
+        // Serialize with CLI writers / GUI transmissions. `try_acquire` keeps
+        // a waiting writer from being starved: while it holds the lock the
+        // poller backs off (releasing its handle) instead of colliding on the
+        // control collection.
+        let _lock = match crate::hidlock::HidLock::try_acquire() {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                self.release();
+                return PollReply::NoDevice;
+            }
+            Err(_) => {
+                self.release();
+                return PollReply::NoDevice;
+            }
+        };
         if self.device.is_none() {
             match open_control() {
                 Ok(Some((device, path))) => {

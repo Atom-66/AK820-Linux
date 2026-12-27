@@ -1,6 +1,10 @@
 [Unit]
 Description=AK820-Linux: Ajazz AK820 Pro TFT clock and lighting sync
 Documentation=https://github.com/Atom-66/AK820-Linux
+# Serialized with the GUI and other ak820ctl writes through the per-user
+# hid.lock in $XDG_RUNTIME_DIR/ak820-linux. When the GUI is running this unit
+# exits successfully without touching the keyboard; repeated starts (udev
+# collections, startup timer) are debounced inside ak820ctl.
 
 [Service]
 Type=oneshot

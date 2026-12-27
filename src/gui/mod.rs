@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use crate::autostart;
 use crate::config::Config;
 use crate::device;
+use crate::hidlock;
 use crate::live_rgb::{self, SharedLive};
 use crate::model::{
     self, profile_json_path, profiles_dir, sanitize_profile_name, KeyAction, Layer, ProfileData,
@@ -1159,25 +1160,14 @@ impl GuiApp {
     }
 
     pub fn transmit(&mut self, frames: &[Frame]) -> Result<(), String> {
-        let lang = self.settings.language;
         self.live_pause.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(live_rgb::PAUSE_SETTLE_MS));
         let result = (|| {
-            let api = device::api()?;
-            self.interfaces = device::find_interfaces(&api);
-            let hid = match &self.selected_device_path {
-                Some(path) => device::open_path(&api, path)?,
-                None => {
-                    let interface = device::select_control(&self.interfaces).ok_or_else(|| {
-                        tr!(
-                            lang,
-                            "No Ajazz AK820 Pro interface found (check cable and udev rule)"
-                        )
-                        .to_owned()
-                    })?;
-                    device::open_interface(&api, interface)?
-                }
-            };
+            let _lock = hidlock::HidLock::acquire()?;
+            let mut api = device::api()?;
+            let (hid, interfaces) =
+                device::open_control_retry_gui(&mut api, self.selected_device_path.as_deref())?;
+            self.interfaces = interfaces;
             device::send_sequence(&hid, frames)
         })();
         self.live_pause.store(false, Ordering::SeqCst);
@@ -1289,34 +1279,30 @@ impl GuiApp {
             ));
             return;
         }
-        let api = match device::api() {
+        let _lock = match hidlock::HidLock::acquire() {
+            Ok(lock) => lock,
+            Err(error) => {
+                self.set_error(format!("TFT: {error}"));
+                return;
+            }
+        };
+        let mut api = match device::api() {
             Ok(api) => api,
             Err(error) => {
                 self.set_error(error);
                 return;
             }
         };
-        let interfaces = device::find_interfaces(&api);
-        self.interfaces = interfaces.clone();
         let selected_path = self.selected_device_path.clone();
-        let hid = match selected_path.as_deref() {
-            Some(path) => device::open_path(&api, path),
-            None => match device::select_control(&interfaces) {
-                Some(interface) => device::open_interface(&api, interface),
-                None => Err(tr!(
-                    lang,
-                    "No Ajazz AK820 Pro interface found (check cable and udev rule)"
-                )
-                .to_owned()),
-            },
-        };
-        let hid = match hid {
-            Ok(hid) => hid,
-            Err(error) => {
-                self.set_error(format!("TFT: {error}"));
-                return;
-            }
-        };
+        let (hid, interfaces) =
+            match device::open_control_retry_gui(&mut api, selected_path.as_deref()) {
+                Ok(opened) => opened,
+                Err(error) => {
+                    self.set_error(format!("TFT: {error}"));
+                    return;
+                }
+            };
+        self.interfaces = interfaces.clone();
         let Some(screen) = device::select_screen(&interfaces) else {
             self.set_error(tr!(
                 lang,
@@ -2192,6 +2178,20 @@ pub fn run() -> eframe::Result {
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
+    // Single-instance presence lock: ak820-sync.service skips its startup sync
+    // while this lock is held, and a second GUI launch exits instead of
+    // opening the same HID collection twice.
+    let _app_lock = match hidlock::AppLock::try_acquire() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            eprintln!("ak820-linux: already running (another instance owns the keyboard); exiting");
+            return Ok(());
+        }
+        Err(error) => {
+            eprintln!("ak820-linux: warning: cannot create run lock: {error}");
+            None
+        }
+    };
     let settings_start_minimized = AppSettings::load(&AppSettings::path_in(&config_dir))
         .ok()
         .flatten()

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ak820_linux::{apply, config::Config, device, protocol, tft};
+use ak820_linux::{apply, config::Config, device, hidlock, protocol, tft};
 use clap::{Parser, Subcommand};
 
 use protocol::{time_sequence, DateTime, Rgb};
@@ -125,17 +125,17 @@ fn run(cli: Cli) -> Result<(), String> {
         Some(path) => (path, false),
         None => (Config::default_path(), true),
     };
-    let api = device::api()?;
-    let interfaces = device::find_interfaces(&api);
+    let mut api = device::api()?;
 
     match command {
         Command::Info => {
+            let interfaces = device::find_interfaces(&api);
             print_interfaces(&interfaces);
             Ok(())
         }
         Command::TimeSync { slot } => {
             let frames = time_sequence(slot, DateTime::now_local());
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::Rgb {
             color,
@@ -145,19 +145,19 @@ fn run(cli: Cli) -> Result<(), String> {
         } => {
             let rgb = Rgb::parse_hex(&color)?;
             let frames = protocol::rgb_sequence(rgb, brightness, speed, direction);
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::WinLock { state } => {
             let frames = protocol::win_lock_sequence(state == "on");
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::MacroSend => {
             let frames = protocol::macro_confirmed_sequence();
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::KeymapSend => {
             let frames = protocol::keymap_confirmed_sequence();
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::PowerSettings {
             sleep,
@@ -171,7 +171,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 _ => return Err(format!("invalid sleep option '{sleep}'")),
             };
             let frames = protocol::power_settings_sequence(sleep_option, key_response);
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::PerKey { assignments } => {
             let mut mapped = Vec::new();
@@ -185,22 +185,33 @@ fn run(cli: Cli) -> Result<(), String> {
                 mapped.push((index, Rgb::parse_hex(color)?));
             }
             let frames = protocol::per_key_rgb_sequence(&mapped)?;
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)
         }
         Command::TftUpload { path, slot } => {
             let raw = tft::load_animation(&path)?;
             let processed = tft::process_animation(&raw, tft::TftOptions::default());
             let blob = tft::build_blob(&processed)?;
-            emit_tft_upload(
-                dry_run,
-                device_path.as_deref(),
-                &api,
-                &interfaces,
-                slot,
-                &blob,
-            )
+            emit_tft_upload(dry_run, device_path.as_deref(), &mut api, slot, &blob)
         }
         Command::Apply => {
+            if !dry_run {
+                if hidlock::gui_running() {
+                    eprintln!(
+                        "ak820ctl: AK820-Linux GUI is running and owns the keyboard; skipping startup sync"
+                    );
+                    return Ok(());
+                }
+                if !hidlock::force_sync_requested()
+                    && hidlock::sync_recently_completed(hidlock::SYNC_DEBOUNCE)
+                {
+                    eprintln!(
+                        "ak820ctl: startup sync already completed moments ago; skipping (set {}={} to force)",
+                        hidlock::FORCE_SYNC_ENV,
+                        1
+                    );
+                    return Ok(());
+                }
+            }
             let loaded = if default_config {
                 Config::load_migrating(&config_path)?
             } else {
@@ -226,7 +237,11 @@ fn run(cli: Cli) -> Result<(), String> {
                     apply::default_time_frames(1)
                 }
             };
-            emit(dry_run, device_path.as_deref(), &api, &interfaces, &frames)
+            emit(dry_run, device_path.as_deref(), &mut api, &frames)?;
+            if !dry_run {
+                hidlock::mark_sync_completed();
+            }
+            Ok(())
         }
     }
 }
@@ -263,8 +278,7 @@ fn print_interfaces(interfaces: &[device::Interface]) {
 fn emit(
     dry_run: bool,
     device_path: Option<&str>,
-    api: &hidapi::HidApi,
-    interfaces: &[device::Interface],
+    api: &mut hidapi::HidApi,
     frames: &[protocol::Frame],
 ) -> Result<(), String> {
     if dry_run {
@@ -272,22 +286,17 @@ fn emit(
         return Ok(());
     }
 
-    let hid = if let Some(path) = device_path {
-        device::open_path(api, path)?
-    } else {
-        let interface = device::select_control(interfaces).ok_or_else(|| {
-            "no Ajazz AK820 Pro HID interface found (check cable and udev rule)".to_owned()
-        })?;
-        device::open_interface(api, interface)?
-    };
+    // Serialize HID writes with the GUI / other CLI invocations and wait out
+    // the short hidraw readiness window right after login or hot-plug.
+    let _lock = hidlock::HidLock::acquire()?;
+    let (hid, _interfaces) = device::open_control_retry(api, device_path)?;
     device::send_sequence(&hid, frames)
 }
 
 fn emit_tft_upload(
     dry_run: bool,
     device_path: Option<&str>,
-    api: &hidapi::HidApi,
-    interfaces: &[device::Interface],
+    api: &mut hidapi::HidApi,
     slot: u8,
     blob: &[u8],
 ) -> Result<(), String> {
@@ -310,15 +319,9 @@ fn emit_tft_upload(
         );
         return Ok(());
     }
-    let hid = if let Some(path) = device_path {
-        device::open_path(api, path)?
-    } else {
-        let interface = device::select_control(interfaces).ok_or_else(|| {
-            "no Ajazz AK820 Pro HID interface found (check cable and udev rule)".to_owned()
-        })?;
-        device::open_interface(api, interface)?
-    };
-    let screen = device::select_screen(interfaces).ok_or_else(|| {
+    let _lock = hidlock::HidLock::acquire()?;
+    let (hid, interfaces) = device::open_control_retry(api, device_path)?;
+    let screen = device::select_screen(&interfaces).ok_or_else(|| {
         "no screen collection (usage page 0xFF68/0xFF67) found for TFT upload".to_owned()
     })?;
     let written = device::send_screen_upload(&hid, &screen.path_display(), slot, blob)?;

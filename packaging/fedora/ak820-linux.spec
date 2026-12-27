@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.6
+Version:        0.7.7
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,13 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Sun Dec 27 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.7-1
+- Serialize HID writes with per-user flock locks (`hid.lock`), skip the
+  startup sync while the GUI owns the device (`gui.lock`) and debounce
+  repeated udev/timer `ak820ctl apply` starts.
+- Retry opening the hidraw control node for up to 5 s so login/hot-plug
+  readiness delays no longer fail with "cannot open /dev/hidrawN".
+- Trigger the udev user service only on real add events.
 * Sat Dec 26 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.6-1
 - Extend the live-preview pause settle time (`PAUSE_SETTLE_MS`) so an in-flight
   Save phase (`SAVE_DELAY_MS` + `04 02` commit + `QUERY_ACK_DELAY_MS`) or poll

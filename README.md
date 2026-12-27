@@ -46,7 +46,11 @@ keyboard's vendor HID feature reports and provides:
   * `--dry-run` — print the raw 65-byte hex frames without touching the device.
 * `systemd/ak820-sync.{service,timer}` — oneshot user units, no background
   daemon: one-shot sync at login and on keyboard plug-in via udev (no
-  repeating schedule; the keyboard RTC keeps time on its own).
+  repeating schedule; the keyboard RTC keeps time on its own). HID writes
+  are serialized with the GUI and other CLI runs through per-user `flock`
+  locks in `$XDG_RUNTIME_DIR/ak820-linux/`; the startup sync is skipped while
+  the GUI is running and duplicate udev/timer starts within 10 s are
+  debounced.
 
 Website: <https://ak820.atomcode.pl> · Protocol:
 [PROTOCOL.md](PROTOCOL.md). Frames were reconstructed from static analysis of
@@ -148,10 +152,16 @@ logged-in user through logind's `uaccess` ACL. The builtin is invoked
 explicitly because `99-*` rules run after `73-seat-late.rules`, which
 normally applies `TAG+="uaccess"`.
 
-The rule also asks the user systemd manager to start `ak820-sync.service`
-when the keyboard is connected (`TAG+="systemd"`,
+The rule also asks the user systemd manager to start `ak820-sync.service` on
+real attach events (`ACTION=="add"`, `TAG+="systemd"`,
 `ENV{SYSTEMD_USER_WANTS}+="ak820-sync.service"`), so the TFT clock is
-refreshed right after plugging in without any resident process.
+refreshed right after plugging in without any resident process. The uaccess
+ACL lines still run for every non-remove event, so `udevadm trigger
+--action=change` refreshes existing nodes without queueing extra syncs.
+
+`ak820ctl` waits up to 5 s for a newly created hidraw node to become
+openable (enumeration and logind ACL) instead of failing the first attempt
+right after login or plug-in.
 
 If access is still denied (for example over SSH without a logind seat), use
 the temporary fallback until the next replug:
@@ -188,6 +198,23 @@ Timer schedule: a single `OnStartupSec=5s` (5 s after the timer starts at
 login), with no recurring trigger. The packaged service runs
 `/usr/bin/ak820ctl apply`, udev starts the same oneshot service on plug-in,
 and the package ships a user preset enabling the timer for the startup sync.
+
+### Coordination with the GUI and multiple starts
+
+* `$XDG_RUNTIME_DIR/ak820-linux/hid.lock` — exclusive `flock` around every
+  HID write sequence (`ak820ctl` commands, GUI transmissions and each
+  live-preview poll step). Only one process talks to the control collection
+  at a time; the lock is released by the kernel if a process dies.
+* `$XDG_RUNTIME_DIR/ak820-linux/gui.lock` — held by the GUI for its whole
+  lifetime. `ak820ctl apply` (the startup sync unit) detects it, prints
+  `AK820-Linux GUI is running and owns the keyboard; skipping startup sync`
+  and exits `0`; a second GUI launch exits immediately instead of opening the
+  keyboard twice.
+* `$XDG_RUNTIME_DIR/ak820-linux/sync.stamp` — written after a successful
+  startup sync; repeated `apply` starts within 10 s (one `add` event per
+  hidraw collection plus the startup timer) skip cleanly. Force a run with
+  `AK820_FORCE_SYNC=1 ak820ctl apply`. Set `AK820_LOCK_DIR` to relocate the
+  lock directory (tests).
 
 ## Profile (`~/.config/ak820-linux/config.toml`)
 
