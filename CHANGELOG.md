@@ -5,6 +5,32 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.8] - 2026-12-27
+
+### Fixed
+
+- Lighting writes now apply reliably on the first click of **Apply lighting**
+  and **Apply to keyboard**. The live-preview poller holds the `hid.lock`
+  transaction lock for the whole `04 F5` query cycle (instead of releasing it
+  between steps), and honours a pause only after the in-flight query/commit/ACK
+  finishes, so the GUI never writes lighting frames while the controller is
+  mid-query. The GUI pauses the poller before taking the lock and keeps the lock
+  and pause held through a short post-write settle.
+- Feature-report transactions use a 45 ms inter-report gap (vendor 35 ms
+  minimum plus scheduling margin), retry transient write/read-back failures,
+  and perform an explicit final `GET_FEATURE` ACK/flush after the `0xF0` save so
+  the controller does not drop the first series on the next write. The GUI
+  hidraw readiness wait is raised from 1.2 s to 3 s and a failed sequence is
+  retried once before reporting the error in the status bar.
+- Effect names shown in the UI now read `single-on` and `single-off` in the
+  mode list, live-preview summary, Parameters header (`Effect: 11 — single-on`)
+  and overview selector. Profile files and CLI continue to use numeric mode
+  IDs, so existing configs remain compatible.
+- The post-update **Restart now** action is no longer hidden below the About
+  tab scroll: a global action banner at the top of the window (plus the update
+  card header and the same spot as the Update button) shows the installed
+  version and a **Restart now** button immediately after an update completes.
+
 ## [0.7.7] - 2026-12-27
 
 ### Fixed

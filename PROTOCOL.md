@@ -160,8 +160,8 @@ Effect IDs (`mode`):
 |----|------|----|------|
 | 0 | off | 10 | scrolling |
 | 1 | static | 11 | rolling |
-| 2 | singleon | 12 | rotating |
-| 3 | singleoff | 13 | explode |
+| 2 | single-on | 12 | rotating |
+| 3 | single-off | 13 | explode |
 | 4 | glittering | 14 | launch |
 | 5 | falling | 15 | ripples |
 | 6 | colourful | 16 | flowing |

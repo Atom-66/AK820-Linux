@@ -42,10 +42,13 @@ pub const POLL_INTERVAL_MS: u64 = 8;
 const QUERY_ACK_DELAY_MS: u64 = 5;
 /// Pause before sending the closing `04 02` commit (captured ~37 ms).
 const SAVE_DELAY_MS: u64 = 30;
-/// Worst-case settle wait after raising `pause` so an in-flight `Saving`
-/// (`SAVE_DELAY_MS` + `04 02` + `QUERY_ACK_DELAY_MS`) or `POLL_INTERVAL_MS`
-/// step finishes before the GUI opens the control HID interface for writes.
+/// Worst-case settle wait before a GUI write once `pause` is raised, so a
+/// poller cycle stops cleanly before the control HID interface is opened.
 pub const PAUSE_SETTLE_MS: u64 = SAVE_DELAY_MS + QUERY_ACK_DELAY_MS + POLL_INTERVAL_MS + 5;
+/// Extra wait after a completed GUI write (while the HID lock is still held
+/// and the poller paused) so the controller finishes the save/ACK before live
+/// polling resumes.
+pub const POST_WRITE_SETTLE_MS: u64 = 50;
 /// Non-block responses (short echo, ACK) tolerated before the first block.
 const MAX_DRAIN_READS: u8 = 6;
 /// Number of 64-byte colour blocks returned by `04 F5` (`payload[8] = 9`).
@@ -307,6 +310,11 @@ pub enum PollReply {
 trait ColorSource {
     fn poll(&mut self) -> PollReply;
     fn release(&mut self) {}
+    /// True while a multi-step HID transaction (e.g. the `04 F5` query cycle)
+    /// must finish before the poller can honour a pause request.
+    fn busy(&self) -> bool {
+        false
+    }
 }
 
 /// Spawns the background poller. `pause` is raised while the GUI sends a
@@ -416,7 +424,7 @@ fn poll_loop_with_wake<S: ColorSource>(
             continue;
         }
         was_active = true;
-        if pause.load(Ordering::Relaxed) {
+        if pause.load(Ordering::Relaxed) && !source.busy() {
             source.release();
             thread::sleep(Duration::from_millis(5));
             continue;
@@ -619,6 +627,11 @@ struct HidSource {
     device: Option<HidDevice>,
     path: Option<String>,
     phase: QueryPhase,
+    /// Exclusive HID transaction lock held for the whole `04 F5` query cycle
+    /// (query write → ACK drain → 9 blocks → `04 02` commit/ACK), never
+    /// released between individual steps. This guarantees a GUI/CLI writer
+    /// never starts while the controller is mid-query.
+    cycle_lock: Option<crate::hidlock::HidLock>,
     debug: bool,
 }
 
@@ -629,7 +642,24 @@ impl HidSource {
             device: None,
             path: None,
             phase: QueryPhase::Idle,
+            cycle_lock: None,
             debug: std::env::var_os("AK820_LIVE_DEBUG").is_some(),
+        }
+    }
+
+    fn ensure_cycle_lock(&mut self) -> bool {
+        if self.cycle_lock.is_some() {
+            return true;
+        }
+        match crate::hidlock::HidLock::try_acquire() {
+            Ok(Some(lock)) => {
+                self.cycle_lock = Some(lock);
+                true
+            }
+            Ok(None) | Err(_) => {
+                self.release();
+                false
+            }
         }
     }
 }
@@ -651,21 +681,12 @@ fn open_control() -> Result<Option<(HidDevice, String)>, String> {
 impl ColorSource for HidSource {
     fn poll(&mut self) -> PollReply {
         let debug = self.debug;
-        // Serialize with CLI writers / GUI transmissions. `try_acquire` keeps
-        // a waiting writer from being starved: while it holds the lock the
-        // poller backs off (releasing its handle) instead of colliding on the
-        // control collection.
-        let _lock = match crate::hidlock::HidLock::try_acquire() {
-            Ok(Some(lock)) => lock,
-            Ok(None) => {
-                self.release();
-                return PollReply::NoDevice;
-            }
-            Err(_) => {
-                self.release();
-                return PollReply::NoDevice;
-            }
-        };
+        // The lock is held for the complete query cycle, not re-taken per
+        // step: a GUI/CLI writer waits for the cycle to finish, so the
+        // controller is never left mid-`04 F5` when lighting frames start.
+        if !self.ensure_cycle_lock() {
+            return PollReply::NoDevice;
+        }
         if self.device.is_none() {
             match open_control() {
                 Ok(Some((device, path))) => {
@@ -681,10 +702,13 @@ impl ColorSource for HidSource {
                     self.phase = QueryPhase::Idle;
                 }
                 Ok(None) => {
-                    self.path = None;
+                    self.release();
                     return PollReply::NoDevice;
                 }
-                Err(error) => return PollReply::Error(error),
+                Err(error) => {
+                    self.release();
+                    return PollReply::Error(error);
+                }
             }
         }
         let mut buffer = [0u8; WIRE_LEN];
@@ -702,9 +726,7 @@ impl ColorSource for HidSource {
                         "{}: {error} (04 F5 live colour query)",
                         self.path.as_deref().unwrap_or("-")
                     );
-                    self.device = None;
-                    self.path = None;
-                    self.phase = QueryPhase::Idle;
+                    self.release();
                     return PollReply::Error(message);
                 }
                 if debug {
@@ -730,14 +752,12 @@ impl ColorSource for HidSource {
                         "{}: {error} (04 02 commit)",
                         self.path.as_deref().unwrap_or("-")
                     );
-                    self.device = None;
-                    self.path = None;
-                    self.phase = QueryPhase::Idle;
+                    self.release();
                     return PollReply::Error(message);
                 }
                 self.phase = QueryPhase::Idle;
                 thread::sleep(Duration::from_millis(QUERY_ACK_DELAY_MS));
-                return match self
+                let reply = match self
                     .device
                     .as_ref()
                     .map(|device| device.get_feature_report(&mut buffer))
@@ -758,12 +778,17 @@ impl ColorSource for HidSource {
                     }
                     Some(Err(error)) => {
                         let message = format!("{}: {error}", self.path.as_deref().unwrap_or("-"));
-                        self.device = None;
-                        self.path = None;
+                        self.release();
                         PollReply::Error(message)
                     }
-                    None => PollReply::NoDevice,
+                    None => {
+                        self.release();
+                        PollReply::NoDevice
+                    }
                 };
+                // The commit and its ACK are complete: release the HID lock.
+                self.cycle_lock = None;
+                return reply;
             }
             QueryPhase::Reading { .. } => {}
         }
@@ -778,6 +803,9 @@ impl ColorSource for HidSource {
                 let entries = decode_color_report_fixed(&buffer[..len]);
                 if let QueryPhase::Reading { .. } = self.phase {
                     self.phase = next_query_phase(self.phase, entries.is_some());
+                    if matches!(self.phase, QueryPhase::Idle) {
+                        self.cycle_lock = None;
+                    }
                 }
                 PollReply::Report {
                     raw: buffer,
@@ -787,12 +815,13 @@ impl ColorSource for HidSource {
             }
             Some(Err(error)) => {
                 let message = format!("{}: {error}", self.path.as_deref().unwrap_or("-"));
-                self.device = None;
-                self.path = None;
-                self.phase = QueryPhase::Idle;
+                self.release();
                 PollReply::Error(message)
             }
-            None => PollReply::NoDevice,
+            None => {
+                self.release();
+                PollReply::NoDevice
+            }
         }
     }
 
@@ -800,6 +829,11 @@ impl ColorSource for HidSource {
         self.device = None;
         self.path = None;
         self.phase = QueryPhase::Idle;
+        self.cycle_lock = None;
+    }
+
+    fn busy(&self) -> bool {
+        self.cycle_lock.is_some() || !matches!(self.phase, QueryPhase::Idle)
     }
 }
 
@@ -1140,6 +1174,76 @@ mod tests {
         );
         assert_eq!(shared.lock().unwrap().requests, stopped);
 
+        stop.store(true, Ordering::SeqCst);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn poller_finishes_inflight_busy_cycle_before_honouring_pause() {
+        struct BusySource {
+            calls: Arc<std::sync::atomic::AtomicU64>,
+            released: Arc<std::sync::atomic::AtomicU64>,
+            busy: Arc<AtomicBool>,
+        }
+        impl ColorSource for BusySource {
+            fn poll(&mut self) -> PollReply {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                PollReply::Report {
+                    raw: [0u8; WIRE_LEN],
+                    raw_len: WIRE_LEN as u8,
+                    entries: None,
+                }
+            }
+            fn release(&mut self) {
+                self.released.fetch_add(1, Ordering::SeqCst);
+            }
+            fn busy(&self) -> bool {
+                self.busy.load(Ordering::SeqCst)
+            }
+        }
+        let shared = shared();
+        let pause = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(AtomicBool::new(true));
+        let stop = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let released = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let busy = Arc::new(AtomicBool::new(true));
+        let mut source = BusySource {
+            calls: calls.clone(),
+            released: released.clone(),
+            busy: busy.clone(),
+        };
+        let t_shared = shared.clone();
+        let t_pause = pause.clone();
+        let t_active = active.clone();
+        let t_stop = stop.clone();
+        let handle = thread::spawn(move || {
+            poll_loop_with(&t_shared, &t_pause, &t_active, &t_stop, &mut source)
+        });
+        while calls.load(Ordering::SeqCst) == 0 {
+            thread::sleep(Duration::from_millis(5));
+        }
+        pause.store(true, Ordering::SeqCst);
+        let before = calls.load(Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(60));
+        let during = calls.load(Ordering::SeqCst);
+        assert!(
+            during > before,
+            "poller abandoned an in-flight cycle at pause (calls stayed {before})"
+        );
+        busy.store(false, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(60));
+        let settled = calls.load(Ordering::SeqCst);
+        assert!(
+            released.load(Ordering::SeqCst) > 0,
+            "busy source never released"
+        );
+        thread::sleep(Duration::from_millis(80));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            settled,
+            "poller started a new cycle while paused"
+        );
         stop.store(true, Ordering::SeqCst);
         handle.join().unwrap();
     }

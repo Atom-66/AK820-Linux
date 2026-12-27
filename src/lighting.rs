@@ -251,7 +251,7 @@ pub fn calibrated_color(mode: u8, hue_deg: f32) -> [u8; 3] {
     ]
 }
 
-/// Optional key-press pulse that drives the reactive effects (singleon,
+/// Optional key-press pulse that drives the reactive effects (single-on,
 /// explode, launch, ripples). `age` is seconds since the key at
 /// `(origin_x, origin_y)` was pressed.
 #[derive(Debug, Clone, Copy, PartialEq)]

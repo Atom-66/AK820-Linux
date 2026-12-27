@@ -1160,18 +1160,46 @@ impl GuiApp {
     }
 
     pub fn transmit(&mut self, frames: &[Frame]) -> Result<(), String> {
+        // Pause the live poller for the whole transaction. The poller keeps
+        // its HID lock until an in-flight `04 F5` cycle is complete, so the
+        // blocking lock acquire below waits for a clean controller state.
         self.live_pause.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(live_rgb::PAUSE_SETTLE_MS));
-        let result = (|| {
-            let _lock = hidlock::HidLock::acquire()?;
-            let mut api = device::api()?;
-            let (hid, interfaces) =
-                device::open_control_retry_gui(&mut api, self.selected_device_path.as_deref())?;
-            self.interfaces = interfaces;
-            device::send_sequence(&hid, frames)
-        })();
+        let result = self.transmit_paused(frames);
         self.live_pause.store(false, Ordering::SeqCst);
         result
+    }
+
+    fn transmit_paused(&mut self, frames: &[Frame]) -> Result<(), String> {
+        // Short gap before the write so the poller observes the pause and any
+        // in-flight query/commit finishes.
+        std::thread::sleep(Duration::from_millis(live_rgb::PAUSE_SETTLE_MS));
+        let _lock = hidlock::HidLock::acquire()?;
+        let mut api = device::api()?;
+        let (hid, interfaces) =
+            device::open_control_retry_gui(&mut api, self.selected_device_path.as_deref())?;
+        self.interfaces = interfaces;
+        let mut last_error = String::new();
+        let mut sent = false;
+        for attempt in 0..2u8 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(device::FEATURE_IO_RETRY_DELAY_MS));
+            }
+            match device::send_sequence(&hid, frames) {
+                Ok(()) => {
+                    sent = true;
+                    break;
+                }
+                Err(error) => last_error = error,
+            }
+        }
+        if !sent {
+            return Err(last_error);
+        }
+        // Keep the lock and pause held for a short post-write settle so the
+        // controller finishes its final save/ACK before live polling or
+        // another writer resumes.
+        std::thread::sleep(Duration::from_millis(live_rgb::POST_WRITE_SETTLE_MS));
+        Ok(())
     }
 
     pub fn send_frames(&mut self, frames: &[Frame], what: &str) {
@@ -1314,6 +1342,7 @@ impl GuiApp {
         self.live_pause.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(live_rgb::PAUSE_SETTLE_MS));
         let result = device::send_screen_upload(&hid, &screen_path, slot, &blob);
+        std::thread::sleep(Duration::from_millis(live_rgb::POST_WRITE_SETTLE_MS));
         self.live_pause.store(false, Ordering::SeqCst);
         match result {
             Ok(written) => self.set_status(trf!(
@@ -1841,6 +1870,49 @@ impl GuiApp {
         false
     }
 
+    fn update_banner(&mut self, root_ui: &mut egui::Ui) {
+        let Some(installed_path) = restart_required_path(&self.update.outcome) else {
+            return;
+        };
+        let lang = self.settings.language;
+        let ctx = root_ui.ctx().clone();
+        let mut restart_now = false;
+        egui::Panel::top("update_action_banner")
+            .frame(
+                egui::Frame::new()
+                    .fill(ACCENT_DIM)
+                    .stroke(Stroke::new(1.0, ACCENT))
+                    .inner_margin(egui::Margin::symmetric(16, 8)),
+            )
+            .show(root_ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    badge(ui, tr!(lang, "Update complete."), OK);
+                    ui.label(
+                        RichText::new(trf!(
+                            lang,
+                            "Installed new version: {}",
+                            installed_path.display()
+                        ))
+                        .strong()
+                        .color(TEXT),
+                    );
+                    ui.label(
+                        RichText::new(tr!(lang, "Restart to use the new version."))
+                            .size(11.5)
+                            .color(MUTED),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_button(ui, tr!(lang, "Restart now")).clicked() {
+                            restart_now = true;
+                        }
+                    });
+                });
+            });
+        if restart_now {
+            self.restart_app(&ctx);
+        }
+    }
+
     fn topbar(&mut self, root_ui: &mut egui::Ui) {
         let lang = self.settings.language;
         let mut choose_profile: Option<String> = None;
@@ -2032,6 +2104,13 @@ fn profiles_dir_names(dir: &Path) -> Vec<String> {
     crate::model::list_profiles(dir)
 }
 
+fn restart_required_path(outcome: &Option<InstallOutcome>) -> Option<PathBuf> {
+    match outcome {
+        Some(InstallOutcome::RestartRequired { installed_path }) => Some(installed_path.clone()),
+        _ => None,
+    }
+}
+
 impl Drop for GuiApp {
     fn drop(&mut self) {
         self.live_stop.store(true, Ordering::SeqCst);
@@ -2130,6 +2209,7 @@ impl eframe::App for GuiApp {
 
         self.sidebar(ui);
         self.topbar(ui);
+        self.update_banner(ui);
         self.status_bar(ui);
         egui::CentralPanel::default()
             .frame(
@@ -2243,6 +2323,21 @@ pub fn run() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_banner_path_is_exposed_for_installed_updates() {
+        assert_eq!(restart_required_path(&None), None);
+        let path = PathBuf::from("/usr/bin/ak820-linux");
+        let outcome = Some(InstallOutcome::RestartRequired {
+            installed_path: path.clone(),
+        });
+        assert_eq!(restart_required_path(&outcome), Some(path));
+        let manual = Some(InstallOutcome::ManualDownload {
+            path: PathBuf::from("/tmp/pkg.tar.gz"),
+            instructions: "install manually".to_owned(),
+        });
+        assert_eq!(restart_required_path(&manual), None);
+    }
 
     #[test]
     fn live_polling_gate_follows_window_and_tab_state() {

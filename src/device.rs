@@ -27,8 +27,16 @@ pub const OPEN_READY_TIMEOUT: Duration = Duration::from_millis(5000);
 /// Delay between device readiness attempts.
 pub const OPEN_RETRY_INTERVAL: Duration = Duration::from_millis(200);
 /// Shorter readiness wait for GUI actions so an absent keyboard does not
-/// stall the window or a button click.
-pub const GUI_OPEN_READY_TIMEOUT: Duration = Duration::from_millis(1200);
+/// stall the window or a button click, while still riding out hidraw/udev
+/// readiness delays after login, hot-plug or a concurrent reader.
+pub const GUI_OPEN_READY_TIMEOUT: Duration = Duration::from_millis(3000);
+/// Attempts for each feature-report write/read-back before failing.
+pub const FEATURE_IO_RETRIES: u8 = 3;
+/// Delay between feature-report I/O retries.
+pub const FEATURE_IO_RETRY_DELAY_MS: u64 = 20;
+/// Actual pause used between feature reports: the vendor minimum (`35 ms`)
+/// plus a small scheduling margin (captured gaps were 37–105 ms).
+pub const REPORT_GAP_MS: u64 = REPORT_DELAY_MS + 10;
 
 /// A matching AK820 Pro HID interface, flattened for display/selection.
 #[derive(Debug, Clone)]
@@ -182,30 +190,77 @@ pub fn open_control_with_timeout(
 }
 
 /// Sends one report, followed by the `GET_FEATURE` read-back handshake when
-/// the vendor sequence requires it.
+/// the vendor sequence requires it. Transient hidraw errors are retried a few
+/// times so a single busy/ACL race does not silently drop the first series.
 pub fn send_frame(device: &HidDevice, frame: &Frame) -> Result<(), String> {
     let buffer = wire(&frame.payload);
     debug_assert_eq!(buffer.len(), WIRE_LEN);
-    thread::sleep(Duration::from_millis(REPORT_DELAY_MS));
-    device
-        .send_feature_report(&buffer)
-        .map_err(|e| format!("feature report write failed: {e}"))?;
+    thread::sleep(Duration::from_millis(REPORT_GAP_MS));
+    let mut last_error = String::new();
+    for attempt in 0..FEATURE_IO_RETRIES {
+        match device.send_feature_report(&buffer) {
+            Ok(_) => {
+                last_error.clear();
+                break;
+            }
+            Err(error) => {
+                last_error = format!("feature report write failed: {error}");
+                if attempt + 1 < FEATURE_IO_RETRIES {
+                    thread::sleep(Duration::from_millis(FEATURE_IO_RETRY_DELAY_MS));
+                }
+            }
+        }
+    }
+    if !last_error.is_empty() {
+        return Err(last_error);
+    }
     if frame.readback {
-        thread::sleep(Duration::from_millis(REPORT_DELAY_MS));
-        let mut reply = [0u8; WIRE_LEN];
-        reply[0] = REPORT_ID;
-        device
-            .get_feature_report(&mut reply)
-            .map_err(|e| format!("feature report read-back failed: {e}"))?;
+        thread::sleep(Duration::from_millis(REPORT_GAP_MS));
+        read_feature_ack(device)?;
     }
     Ok(())
 }
 
+/// Reads one `GET_FEATURE` reply, retrying transient errors. The vendor
+/// controller ignores command writes unless the read-back handshake succeeds.
+fn read_feature_ack(device: &HidDevice) -> Result<usize, String> {
+    let mut last_error = String::new();
+    for attempt in 0..FEATURE_IO_RETRIES {
+        let mut reply = [0u8; WIRE_LEN];
+        reply[0] = REPORT_ID;
+        match device.get_feature_report(&mut reply) {
+            Ok(len) if len > 0 => return Ok(len.min(WIRE_LEN)),
+            Ok(_) => {
+                last_error = "feature report read-back returned no data".to_owned();
+            }
+            Err(error) => {
+                last_error = format!("feature report read-back failed: {error}");
+            }
+        }
+        if attempt + 1 < FEATURE_IO_RETRIES {
+            thread::sleep(Duration::from_millis(FEATURE_IO_RETRY_DELAY_MS));
+        }
+    }
+    Err(last_error)
+}
+
+/// True when a sequence ends with a frame sent without read-back, so the
+/// transaction needs an explicit final ACK/flush read.
+fn sequence_needs_final_flush(frames: &[Frame]) -> bool {
+    frames.last().is_some_and(|frame| !frame.readback)
+}
+
 /// Sends all frames of a transaction with the vendor's inter-report delay
-/// and read-back handshakes.
+/// and read-back handshakes, then flushes the final ACK when the last frame
+/// has no read-back (e.g. the lighting `0xF0` save). Without this flush the
+/// controller can still be busy and drop the next first series.
 pub fn send_sequence(device: &HidDevice, frames: &[Frame]) -> Result<(), String> {
     for frame in frames {
         send_frame(device, frame)?;
+    }
+    if sequence_needs_final_flush(frames) {
+        thread::sleep(Duration::from_millis(REPORT_GAP_MS));
+        read_feature_ack(device)?;
     }
     Ok(())
 }
@@ -275,6 +330,22 @@ mod tests {
         .unwrap();
         assert_eq!(value, 42);
         assert_eq!(attempts.get(), 3);
+    }
+
+    #[test]
+    fn inter_report_gap_honours_vendor_minimum_with_margin() {
+        assert_eq!(REPORT_GAP_MS, REPORT_DELAY_MS + 10);
+        assert_eq!(REPORT_GAP_MS, 45);
+    }
+
+    #[test]
+    fn sequence_flush_requires_ack_only_when_last_frame_has_no_readback() {
+        let readback = Frame::new([0u8; 64], true);
+        let no_readback = Frame::new([0u8; 64], false);
+        assert!(!sequence_needs_final_flush(&[]));
+        assert!(!sequence_needs_final_flush(&[readback]));
+        assert!(sequence_needs_final_flush(&[readback, no_readback]));
+        assert!(!sequence_needs_final_flush(&[no_readback, readback]));
     }
 
     #[test]

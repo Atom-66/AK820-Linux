@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.7
+Version:        0.7.8
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -67,6 +67,16 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Sun Dec 27 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.8-1
+- Make Apply lighting / Apply to keyboard reliable on the first click: hold
+  the HID lock for the whole live-query cycle, pause polling through the full
+  write plus post-write settle, add a 45 ms report gap, retry transient
+  feature-report I/O and flush the final save ACK; extend the GUI hidraw wait
+  to 3 s and retry a failed sequence once.
+- Rename displayed effect labels to `single-on` / `single-off` (numeric
+  profile/CLI compatibility preserved).
+- Show post-update Restart now in a top action banner and update card header
+  instead of below the About scroll.
 * Sun Dec 27 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.7-1
 - Serialize HID writes with per-user flock locks (`hid.lock`), skip the
   startup sync while the GUI owns the device (`gui.lock`) and debounce

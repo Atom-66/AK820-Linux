@@ -351,7 +351,7 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   palette; falling uses rows, scrolling/rolling use columns, outward/ripples
   use radial distance. Lighting Direction arrows (◀/▶ or ▲/▼) appear only for
   the five captured modes (scrolling, rolling, rotating, flowing, tilt) and
-  reverse the motion. Reactive modes (`singleon`, `explode`, `launch`, `ripples`)
+  reverse the motion. Reactive modes (`single-on`, `explode`, `launch`, `ripples`)
   fire a pulse when a key is clicked on the preview or run a periodic demo
   from the centre `G`/`H` keys. When the keyboard is connected (also in
   `--dry-run`, which only blocks writes), colours are synchronized live from

@@ -1748,6 +1748,12 @@ impl GuiApp {
         let mut check_now = false;
         let mut install_now = false;
         let mut restart_now = false;
+        let restart_path = match &self.update.outcome {
+            Some(InstallOutcome::RestartRequired { installed_path }) => {
+                Some(installed_path.clone())
+            }
+            _ => None,
+        };
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 section_title(ui, tr!(lang, "Updates (GitHub Releases)"));
@@ -1797,6 +1803,21 @@ impl GuiApp {
             if let Some(error) = &self.update.error {
                 ui.colored_label(ERROR, error);
             }
+            if let Some(path) = &restart_path {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    badge(ui, tr!(lang, "Update complete."), OK);
+                    ui.label(
+                        RichText::new(trf!(lang, "Installed new version: {}", path.display()))
+                            .strong()
+                            .color(TEXT),
+                    );
+                    if primary_button(ui, tr!(lang, "Restart now")).clicked() {
+                        restart_now = true;
+                    }
+                    muted_label(ui, tr!(lang, "Restart to use the new version."));
+                });
+            }
             if let Some(check) = &self.update.check {
                 ui.add_space(6.0);
                 ui.separator();
@@ -1834,22 +1855,28 @@ impl GuiApp {
                 if check.newer {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        let can_install = !self.update.installing && check.asset.is_some();
-                        if ui
-                            .add_enabled(
-                                can_install,
-                                egui::Button::new(
-                                    RichText::new(tr!(lang, "Update"))
-                                        .color(Color32::WHITE)
-                                        .strong(),
+                        if restart_path.is_some() {
+                            if primary_button(ui, tr!(lang, "Restart now")).clicked() {
+                                restart_now = true;
+                            }
+                        } else {
+                            let can_install = !self.update.installing && check.asset.is_some();
+                            if ui
+                                .add_enabled(
+                                    can_install,
+                                    egui::Button::new(
+                                        RichText::new(tr!(lang, "Update"))
+                                            .color(Color32::WHITE)
+                                            .strong(),
+                                    )
+                                    .fill(ACCENT),
                                 )
-                                .fill(ACCENT),
-                            )
-                            .clicked()
-                        {
-                            install_now = true;
+                                .clicked()
+                            {
+                                install_now = true;
+                            }
                         }
-                        if check.asset.is_none() {
+                        if check.asset.is_none() && restart_path.is_none() {
                             ui.colored_label(
                                 WARN,
                                 tr!(
@@ -1868,24 +1895,12 @@ impl GuiApp {
                 }
             }
             if let Some(outcome) = &self.update.outcome {
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(4.0);
                 match outcome {
-                    InstallOutcome::RestartRequired { installed_path } => {
-                        ui.label(trf!(
-                            lang,
-                            "Installed new version: {}",
-                            installed_path.display()
-                        ));
-                        ui.horizontal(|ui| {
-                            if primary_button(ui, tr!(lang, "Restart now")).clicked() {
-                                restart_now = true;
-                            }
-                            muted_label(ui, tr!(lang, "Restart to use the new version."));
-                        });
-                    }
+                    InstallOutcome::RestartRequired { .. } => {}
                     InstallOutcome::ManualDownload { path, instructions } => {
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(4.0);
                         ui.label(tr!(lang, "Package ready (verification complete):"));
                         ui.monospace(path.display().to_string());
                         ui.label(instructions);
