@@ -91,19 +91,42 @@ a:hover{color:var(--color-text)}
 :focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
 .skip{position:absolute;left:-9999px;top:0;padding:8px 12px;background:var(--color-accent);color:var(--color-on-accent);z-index:100}
 .skip:focus{left:12px;top:12px}
+.site-header{
+  position:sticky; top:0; z-index:50; height:var(--header-height); background:var(--color-bg);
+  border-bottom:1px solid var(--color-border);
+}
+.nav-inner{display:flex; align-items:center; justify-content:space-between; gap:16px; height:100%}
+.brand{
+  display:inline-flex; align-items:center; gap:10px; color:var(--color-text); font-size:16px;
+  font-weight:700; letter-spacing:-.01em; text-decoration:none; flex:none;
+}
+.brand:hover{color:var(--color-text)}
+.brand img{display:block; width:auto; height:30px}
+.nav-menu{display:flex; align-items:center; gap:2px}
+.nav-menu a{
+  display:inline-flex; align-items:center; padding:8px 12px; border-radius:var(--radius-button);
+  color:var(--color-text-muted); font-size:14px; font-weight:500; line-height:1.2; white-space:nowrap;
+  text-decoration:none; transition:color var(--transition-fast) ease, background-color var(--transition-fast) ease;
+}
+.nav-menu a:hover{color:var(--color-text); background:var(--color-surface)}
+.nav-menu .nav-cta{
+  margin-left:8px; padding:8px 12px; border:1px solid var(--color-border-strong); background:var(--color-surface);
+  color:var(--color-text); font-weight:600;
+}
+.nav-menu .nav-cta:hover{border-color:var(--color-accent); color:var(--color-accent-strong); background:var(--color-surface-hover)}
+.lang-switch{display:inline-flex; align-items:center; gap:2px; padding:2px; border:1px solid var(--color-border); border-radius:var(--radius-button); background:var(--color-surface)}
+.nav-menu .lang-switch{margin-left:8px}
+.nav-menu .lang-switch a{padding:5px 8px; font-family:var(--font-mono); font-size:12px; font-weight:600; min-height:28px; letter-spacing:.04em}
+.nav-menu .lang-switch a[aria-current="true"]{background:var(--color-surface-hover); color:var(--color-accent-strong)}
+.nav-toggle{
+  display:none; align-items:center; justify-content:center; width:40px; height:40px; flex:none;
+  border:1px solid var(--color-border-strong); border-radius:var(--radius-button); background:var(--color-surface);
+  color:var(--color-text); cursor:pointer; padding:0;
+  transition:background-color var(--transition-fast) ease, border-color var(--transition-fast) ease;
+}
+.nav-toggle:hover{background:var(--color-surface-hover); border-color:var(--color-accent)}
+.nav-toggle svg{display:block}
 .wrap{max-width:var(--container-width);margin:0 auto;padding:0 24px}
-.site-header{position:sticky;top:0;z-index:20;height:var(--header-height);background:var(--color-bg);border-bottom:1px solid var(--color-border)}
-.bar{max-width:var(--container-width);margin:0 auto;padding:0 24px;height:100%;display:flex;align-items:center;justify-content:space-between;gap:16px}
-.brand{display:inline-flex;align-items:center;gap:10px;color:var(--color-text);font-weight:700;font-size:16px;text-decoration:none}
-.brand img{height:32px;width:32px}
-.nav{display:flex;align-items:center;gap:6px}
-.nav a{padding:8px 10px;color:var(--color-text-muted);text-decoration:none;font-size:14px;border-radius:var(--radius-button)}
-.nav a:hover{background:var(--color-surface-hover);color:var(--color-text)}
-.nav a.nav-cta{border:1px solid var(--color-border-strong);color:var(--color-text)}
-.menu-btn{display:none;align-items:center;justify-content:center;width:40px;height:40px;border:1px solid var(--color-border-strong);border-radius:var(--radius-button);background:var(--color-surface);color:var(--color-text);font-size:18px;cursor:pointer}
-.lang-switch{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--color-border);border-radius:var(--radius-button);background:var(--color-surface)}
-.lang-switch a{padding:5px 8px;font-family:var(--font-mono);font-size:12px;font-weight:600;text-decoration:none;color:var(--color-text-muted);border-radius:var(--radius-sm)}
-.lang-switch a[aria-current="true"]{background:var(--color-surface-hover);color:var(--color-accent-strong)}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:4px 8px;border-radius:var(--radius-sm);border:1px solid var(--color-border);background:var(--color-surface);font-family:var(--font-mono);font-size:12px;line-height:1.4;letter-spacing:.07em;text-transform:uppercase;color:var(--color-accent-strong);font-weight:600}
 .eyebrow::before{content:"";width:6px;height:6px;background:var(--color-accent);flex:none}
 h1,h2,h3{font-weight:700;letter-spacing:-.02em;margin:0}
@@ -173,24 +196,36 @@ details{border:1px solid var(--color-border);border-radius:var(--radius-card);ba
 summary{cursor:pointer;padding:14px 16px;font-weight:600;font-size:15px}
 details p{padding:0 16px 16px;font-size:14px;line-height:1.6}
 details[open] summary{border-bottom:1px solid var(--color-border);margin-bottom:12px}
-footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
-.footer-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:center}
-.footer-links{display:flex;flex-wrap:wrap;gap:16px}
-.footer-links a{color:var(--color-text-muted);text-decoration:none}
-.footer-links a:hover{color:var(--color-text)}
+.site-footer{border-top:1px solid var(--color-border); padding:40px 0 28px; background:var(--color-bg)}
+.footer-inner{display:flex; flex-wrap:wrap; justify-content:space-between; gap:24px; align-items:flex-start}
+.footer-brand{display:flex; flex-direction:column; gap:10px; max-width:560px}
+.disclaimer{font-size:12.5px; line-height:1.6; color:var(--color-text-muted); margin:0}
+.footer-links{display:flex; flex-wrap:wrap; gap:4px; font-size:14px}
+.footer-links a{
+  color:var(--color-text-muted); padding:8px 10px; border-radius:var(--radius-button); text-decoration:none;
+  transition:color var(--transition-fast) ease, background-color var(--transition-fast) ease;
+}
+.footer-links a:hover{color:var(--color-text); background:var(--color-surface)}
+.footer-bottom{margin-top:24px; padding-top:16px; border-top:1px solid var(--color-border); font-family:var(--font-mono); font-size:12px; line-height:1.6; color:var(--color-text-muted)}
+.nowrap{white-space:nowrap}
 @media(max-width:980px){
   .hero-grid,.install-grid,.download-grid{grid-template-columns:1fr;gap:var(--space-6)}
   .grid-3,.sync-grid{grid-template-columns:1fr}
   .hero-notes,.shots{grid-template-columns:1fr}
 }
 @media(max-width:860px){
-  .menu-btn{display:inline-flex}
-  .nav{display:none;position:absolute;top:var(--header-height);left:0;right:0;flex-direction:column;align-items:stretch;padding:12px 24px 16px;background:var(--color-bg);border-bottom:1px solid var(--color-border)}
-  .nav[data-open="true"]{display:flex}
-  .nav a{padding:10px 8px}
+  .nav-toggle{display:inline-flex}
+  .nav-menu{
+    display:none; position:absolute; left:0; right:0; top:100%; flex-direction:column; align-items:stretch; gap:2px;
+    padding:8px var(--space-5) 14px; background:var(--color-bg); border-bottom:1px solid var(--color-border);
+  }
+  .nav-menu.is-open{display:flex}
+  .nav-menu a{padding:10px 12px}
+  .nav-menu .nav-cta{margin:6px 0 0; justify-content:center}
+  .nav-menu .lang-switch{align-self:flex-start; margin-top:6px; margin-left:0}
 }
 @media(max-width:520px){
-  .wrap,.bar{padding:0 18px}
+  .wrap{padding:0 18px}
   .hero{padding-top:var(--space-6)}
   section{padding:var(--space-6) 0}
   .hero-actions .btn{width:100%}
@@ -227,23 +262,25 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 <body>
 <a class="skip" href="#main">Przejdź do treści</a>
 <header class="site-header">
-  <div class="bar">
-    <a class="brand" href="/pl/" aria-label="AK820-Linux — strona główna">
-      <img src="/logo.svg?v=3" width="32" height="32" alt="" />
+  <div class="wrap nav-inner">
+    <a aria-label="AK820-Linux home" class="brand" href="/pl/">
+      <img alt="" height="30" src="../logo.svg?v=3" width="32"/>
       AK820-Linux
     </a>
-    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="primary-nav" aria-label="Otwórz nawigację">☰</button>
-    <nav class="nav" id="primary-nav" aria-label="Główna">
+    <button aria-controls="primary-nav" aria-expanded="false" aria-label="Toggle navigation" class="nav-toggle" type="button">
+      <svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor" stroke-linecap="round" stroke-width="1.75" viewBox="0 0 24 24" width="20"><line x1="4" x2="20" y1="7" y2="7"></line><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="17" y2="17"></line></svg>
+    </button>
+    <nav aria-label="Główna" class="nav-menu" id="primary-nav">
       <a href="#features">Funkcje</a>
       <a href="#sync">Synchronizacja w tle</a>
       <a href="#install">Instalacja</a>
       <a href="#download">Pobieranie</a>
       <a href="#faq">FAQ</a>
-      <a class="nav-cta" href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
-      <span class="lang-switch" aria-label="Język">
-        <a href="/" lang="en" hreflang="en">EN</a>
-        <a href="/pl/" lang="pl" hreflang="pl" aria-current="true">PL</a>
-      </span>
+      <div aria-label="Language" class="lang-switch" role="group">
+        <a data-base="/" data-lang-choice="en" data-lang-link="" href="/" hreflang="en" lang="en">EN</a>
+        <a aria-current="true" data-lang-choice="pl" href="/pl/" hreflang="pl" lang="pl">PL</a>
+      </div>
+      <a class="nav-cta" href="https://github.com/Atom-66/AK820-Linux" rel="noopener" target="_blank">GitHub ↗</a>
     </nav>
   </div>
 </header>
@@ -483,31 +520,71 @@ footer{padding:var(--space-6) 0;color:var(--color-text-muted);font-size:14px}
 </section>
 </main>
 
-<footer>
-  <div class="wrap footer-row">
-    <span>AK820-Linux 0.7.8 · GPL-3.0-or-later · implementacja Rust clean-room</span>
-    <div class="footer-links">
-      <a href="https://github.com/Atom-66/AK820-Linux" rel="noopener">GitHub</a>
-      <a href="https://github.com/Atom-66/AK820-Linux/releases" rel="noopener">Wydania</a>
-      <a href="/install.sh">install.sh</a>
-      <a href="https://atomcode.pl" rel="noopener">atomcode.pl</a>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a aria-label="AK820-Linux home" class="brand" href="/pl/">
+          <img alt="" height="30" src="../logo.svg?v=3" width="32"/>
+          AK820-Linux
+        </a>
+        <p class="disclaimer">AK820-Linux to niezależny projekt tworzony przez <span class="nowrap">ATOM (Atom-66)</span>, udostępniony na licencji GPL-3.0-or-later. Nie jest powiązany z firmą Ajazz, nie jest przez nią wspierany ani sponsorowany. „Ajazz” i „AK820” są znakami towarowymi ich właścicieli.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Atom-66/AK820-Linux" rel="noopener" target="_blank">GitHub</a>
+        <a href="https://github.com/Atom-66/AK820-Linux/releases" rel="noopener" target="_blank">Wydania</a>
+        <a href="https://github.com/Atom-66/AK820-Linux/blob/main/README.md" rel="noopener" target="_blank">Dokumentacja</a>
+        <a href="https://github.com/Atom-66/AK820-Linux/blob/main/LICENSE" rel="noopener" target="_blank">Licencja</a>
+        <a href="https://atomcode.pl" rel="noopener" target="_blank">Ekosystem Atom-66</a>
+      </div>
     </div>
+    <div class="footer-bottom"><span class="nowrap">© 2026 ATOM (Atom-66)</span> · ak820.atomcode.pl · <span class="nowrap">GPL-3.0-or-later</span></div>
   </div>
 </footer>
 <script>
-(function(){
-  var btn=document.querySelector(".menu-btn");
-  var nav=document.getElementById("primary-nav");
-  if(btn&&nav){
-    btn.addEventListener("click",function(){
-      var open=nav.getAttribute("data-open")==="true";
-      nav.setAttribute("data-open",open?"false":"true");
-      btn.setAttribute("aria-expanded",open?"false":"true");
+(function () {
+  "use strict";
+
+  // Mobile navigation: aria-expanded, Escape to close, close on link click / outside click.
+  var navToggle = document.querySelector(".nav-toggle");
+  var navMenu = document.getElementById("primary-nav");
+  function setNav(open) {
+    if (!navToggle || !navMenu) { return; }
+    navMenu.classList.toggle("is-open", open);
+    navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  if (navToggle && navMenu) {
+    navToggle.addEventListener("click", function () {
+      setNav(!navMenu.classList.contains("is-open"));
     });
-    nav.addEventListener("click",function(e){
-      if(e.target.tagName==="A"){nav.setAttribute("data-open","false");btn.setAttribute("aria-expanded","false");}
+    navMenu.addEventListener("click", function (event) {
+      if (event.target.closest && event.target.closest("a")) { setNav(false); }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && navMenu.classList.contains("is-open")) {
+        setNav(false);
+        navToggle.focus();
+      }
+    });
+    window.addEventListener("resize", function () {
+      if (window.innerWidth > 860 && navMenu.classList.contains("is-open")) { setNav(false); }
+    });
+    document.addEventListener("click", function (event) {
+      if (!navMenu.classList.contains("is-open")) { return; }
+      if (navToggle.contains(event.target) || navMenu.contains(event.target)) { return; }
+      setNav(false);
     });
   }
+
+  // Preserve the current section anchor when switching language.
+  Array.prototype.forEach.call(document.querySelectorAll("[data-lang-link]"), function (link) {
+    link.addEventListener("click", function () {
+      var base = link.getAttribute("data-base") || "/";
+      var hash = window.location.hash || "";
+      link.setAttribute("href", base + hash);
+    });
+  });
+
   document.querySelectorAll("[data-copy]").forEach(function(button){
     button.addEventListener("click",function(){
       var text=button.getAttribute("data-copy");
