@@ -14,8 +14,9 @@ mod theme;
 mod tray;
 
 use std::collections::BTreeSet;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -482,6 +483,9 @@ pub struct GuiApp {
     pub hide_on_first_frame: bool,
     pub focus_pending: u8,
     pub quitting: bool,
+    /// Single-instance presence lock (`gui.lock`); taken in `run()` and
+    /// released explicitly before spawning the replacement process on restart.
+    pub app_lock: Option<hidlock::AppLock>,
     // Keymap editor
     pub layer: Layer,
     pub selected_key: Option<String>,
@@ -540,7 +544,12 @@ pub struct GuiApp {
 }
 
 impl GuiApp {
-    fn new(cc: &eframe::CreationContext<'_>, start_hidden: bool, dry_run: bool) -> Self {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        start_hidden: bool,
+        dry_run: bool,
+        app_lock: Option<hidlock::AppLock>,
+    ) -> Self {
         theme::apply(&cc.egui_ctx);
         let config_path = Config::default_path();
         let config_dir = config_path
@@ -671,6 +680,7 @@ impl GuiApp {
             hide_on_first_frame: effective_start_hidden,
             focus_pending: 0,
             quitting: false,
+            app_lock,
             hide_supported,
             layer: Layer::Base,
             selected_key: None,
@@ -1670,21 +1680,24 @@ impl GuiApp {
     }
 
     pub fn restart_app(&mut self, ctx: &egui::Context) {
-        let exe = match &self.update.outcome {
-            Some(InstallOutcome::RestartRequired { installed_path })
-                if installed_path.is_file() =>
-            {
-                installed_path.clone()
-            }
-            _ => std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ak820-linux")),
-        };
-        match Command::new(&exe).spawn() {
+        let lang = self.settings.language;
+        let exe = restart_executable(&self.update.outcome);
+        // Stop the live poller and release the presence lock before the
+        // replacement starts: otherwise the new process sees gui.lock still
+        // held by this exiting instance and quits with "already running".
+        self.quitting = true;
+        self.live_active.store(false, Ordering::SeqCst);
+        self.live_pause.store(true, Ordering::SeqCst);
+        drop(self.app_lock.take());
+        match spawn_restart_process(&exe) {
             Ok(_) => {
-                self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Err(error) => {
-                self.set_error(trf!(self.settings.language, "Cannot run again: {}", error))
+                self.quitting = false;
+                self.app_lock = hidlock::AppLock::try_acquire().ok().flatten();
+                self.live_pause.store(false, Ordering::SeqCst);
+                self.set_error(trf!(lang, "Cannot run again: {}", error));
             }
         }
     }
@@ -2127,6 +2140,53 @@ fn restart_required_path(outcome: &Option<InstallOutcome>) -> Option<PathBuf> {
     }
 }
 
+/// Path of the binary to launch after an update. Prefers the freshly installed
+/// path, then `current_exe()` with a Linux ` (deleted)` suffix stripped (the
+/// old executable was replaced on disk by the update), and finally the binary
+/// name so the PATH lookup in the shell finds it.
+fn restart_executable(outcome: &Option<InstallOutcome>) -> PathBuf {
+    let current = std::env::current_exe().ok();
+    resolve_restart_executable(outcome, current.as_deref())
+}
+
+fn resolve_restart_executable(outcome: &Option<InstallOutcome>, current: Option<&Path>) -> PathBuf {
+    if let Some(InstallOutcome::RestartRequired { installed_path }) = outcome {
+        if installed_path.is_file() {
+            return installed_path.clone();
+        }
+    }
+    if let Some(current) = current {
+        let text = current.to_string_lossy();
+        if let Some(stripped) = text.strip_suffix(" (deleted)") {
+            let candidate = PathBuf::from(stripped);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+        if current.is_file() {
+            return current.to_path_buf();
+        }
+    }
+    PathBuf::from("ak820-linux")
+}
+
+/// Starts the replacement binary from a short-lived detached shell helper that
+/// waits for this process to exit, then `exec`s the new binary in its own
+/// process group with inherited environment (DISPLAY, WAYLAND_DISPLAY,
+/// XDG_RUNTIME_DIR, ...) and detached stdio.
+fn spawn_restart_process(exe: &Path) -> std::io::Result<std::process::Child> {
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg("sleep 0.5; exec \"$1\"")
+        .arg("ak820-restart")
+        .arg(exe)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+}
+
 impl Drop for GuiApp {
     fn drop(&mut self) {
         self.live_stop.store(true, Ordering::SeqCst);
@@ -2277,7 +2337,7 @@ pub fn run() -> eframe::Result {
     // Single-instance presence lock: ak820-sync.service skips its startup sync
     // while this lock is held, and a second GUI launch exits instead of
     // opening the same HID collection twice.
-    let _app_lock = match hidlock::AppLock::try_acquire() {
+    let app_lock = match hidlock::AppLock::try_acquire() {
         Ok(Some(lock)) => Some(lock),
         Ok(None) => {
             eprintln!("ak820-linux: already running (another instance owns the keyboard); exiting");
@@ -2331,7 +2391,12 @@ pub fn run() -> eframe::Result {
             if !start_minimized {
                 cc.egui_ctx.request_repaint();
             }
-            Ok(Box::new(GuiApp::new(cc, start_minimized, start_dry_run)))
+            Ok(Box::new(GuiApp::new(
+                cc,
+                start_minimized,
+                start_dry_run,
+                app_lock,
+            )))
         }),
     )
 }
@@ -2402,5 +2467,90 @@ mod tests {
         ));
         viewport.occluded = Some(false);
         assert!(live_polling_enabled(false, false, Tab::Lighting, &viewport));
+    }
+
+    fn test_temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ak820-restart-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn restart_executable_prefers_installed_and_survives_deleted_suffix() {
+        let dir = test_temp_dir("exe");
+        let installed = dir.join("installed-ak820-linux");
+        std::fs::write(&installed, b"#!/bin/sh\n").unwrap();
+        let outcome = Some(InstallOutcome::RestartRequired {
+            installed_path: installed.clone(),
+        });
+        // The freshly installed path wins over current_exe().
+        assert_eq!(
+            resolve_restart_executable(&outcome, Some(Path::new("/old/ak820-linux"))),
+            installed
+        );
+        // A replaced binary reports "<path> (deleted)" from /proc/self/exe;
+        // resolve it to the new file on disk, never the deleted path.
+        let replaced = dir.join("ak820-linux");
+        std::fs::write(&replaced, b"#!/bin/sh\n").unwrap();
+        let deleted = PathBuf::from(format!("{} (deleted)", replaced.display()));
+        assert_eq!(resolve_restart_executable(&None, Some(&deleted)), replaced);
+        // Missing installed path falls back to the stripped current_exe path.
+        let missing = Some(InstallOutcome::RestartRequired {
+            installed_path: dir.join("missing"),
+        });
+        assert_eq!(
+            resolve_restart_executable(&missing, Some(&deleted)),
+            replaced
+        );
+        // Nothing usable on disk: fall back to the PATH-resolved binary name.
+        assert_eq!(
+            resolve_restart_executable(&None, Some(Path::new("/no/such/ak820-linux"))),
+            PathBuf::from("ak820-linux")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restart_helper_spawns_detached_process_with_inherited_env() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = test_temp_dir("spawn");
+        let script = dir.join("fake-ak820-linux");
+        let marker = dir.join("started.txt");
+        std::fs::write(
+            &script,
+            b"#!/bin/sh\nprintf 'ok:%s:%s' \"$AK820_RESTART_TEST_TOKEN\" \"$DISPLAY\" > \"$AK820_RESTART_TEST_MARKER\"\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let token = format!("token-{}", std::process::id());
+        std::env::set_var("AK820_RESTART_TEST_TOKEN", &token);
+        std::env::set_var("AK820_RESTART_TEST_MARKER", &marker);
+        let previous_display = std::env::var_os("DISPLAY");
+        std::env::set_var("DISPLAY", ":77");
+
+        let mut child = spawn_restart_process(&script).expect("spawn restart helper");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !marker.is_file() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let status = child.wait().unwrap();
+        assert!(status.success(), "restart helper exited with {status:?}");
+        let text = std::fs::read_to_string(&marker).unwrap_or_default();
+        assert_eq!(text, format!("ok:{token}::77"));
+
+        match previous_display {
+            Some(value) => std::env::set_var("DISPLAY", value),
+            None => std::env::remove_var("DISPLAY"),
+        }
+        std::env::remove_var("AK820_RESTART_TEST_TOKEN");
+        std::env::remove_var("AK820_RESTART_TEST_MARKER");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

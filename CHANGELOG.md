@@ -5,6 +5,21 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-29
+
+### Fixed
+
+- The post-update **Restart now** action now starts the new version instead of
+  quitting the app and leaving nothing running. The old instance released the
+  single-instance `gui.lock` only on exit while the replacement started
+  immediately, so the new process saw the lock still held and exited with
+  "already running". Restart now stops live-preview polling, drops the
+  presence lock before launching, starts the new binary through a detached
+  delayed helper (`sleep 0.5; exec …`) in its own process group with inherited
+  `DISPLAY`/`WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR` and detached stdio, and resolves
+  the executable from the freshly installed path (or strips the Linux
+  ` (deleted)` suffix from `current_exe()`), never a removed binary.
+
 ## [0.8.0] - 2026-12-29
 
 ### Added

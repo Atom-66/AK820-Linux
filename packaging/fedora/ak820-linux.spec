@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.8.0
+Version:        0.8.1
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -68,6 +68,11 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Tue Dec 29 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.8.1-1
+- Fix post-update Restart now: release gui.lock and stop preview polling
+  before launching the replacement through a detached delayed helper, and
+  resolve the newly installed binary path instead of a deleted executable;
+  the restarted instance now starts and holds gui.lock.
 * Tue Dec 29 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.8.0-1
 - Ship a default XDG autostart template (`Exec=ak820-linux --minimized`) and
   install it for first-time users so the app starts in the system tray;
