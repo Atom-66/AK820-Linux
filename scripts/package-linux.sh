@@ -25,6 +25,7 @@ install -Dm644 systemd/ak820-sync.service "$STAGE/usr/lib/systemd/user/ak820-syn
 install -Dm644 systemd/ak820-sync.timer "$STAGE/usr/lib/systemd/user/ak820-sync.timer"
 install -Dm644 packaging/90-ak820-linux.preset "$STAGE/usr/lib/systemd/user-preset/90-ak820-linux.preset"
 install -Dm644 packaging/ak820-linux.desktop "$STAGE/usr/share/applications/ak820-linux.desktop"
+install -Dm644 packaging/ak820-linux-autostart.desktop "$STAGE/usr/share/ak820-linux/ak820-linux-autostart.desktop"
 install -Dm644 packaging/ak820-linux.svg "$STAGE/usr/share/icons/hicolor/scalable/apps/ak820-linux.svg"
 for size in 16 24 32 48 64 128 192 256 512; do
   install -Dm644 "packaging/icons/ak820-linux-${size}.png" \

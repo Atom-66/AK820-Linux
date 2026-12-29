@@ -130,6 +130,7 @@ jobs:
               bsdtar -tf "$pkgfile" | grep -qx "usr/lib/systemd/user/ak820-sync.timer"
               bsdtar -tf "$pkgfile" | grep -qx "usr/lib/systemd/user-preset/90-ak820-linux.preset"
               bsdtar -tf "$pkgfile" | grep -qx "usr/share/applications/ak820-linux.desktop"
+              bsdtar -tf "$pkgfile" | grep -qx "usr/share/ak820-linux/ak820-linux-autostart.desktop"
               bsdtar -tf "$pkgfile" | grep -qx "usr/share/icons/hicolor/256x256/apps/ak820-linux.png"
               cp "$pkgfile" /out/
               chmod 644 /out/*.pkg.tar.zst
@@ -164,6 +165,9 @@ jobs:
           test -f "$TMP/deb/usr/lib/systemd/user/ak820-sync.timer"
           test -f "$TMP/deb/usr/lib/systemd/user-preset/90-ak820-linux.preset"
           test -f "$TMP/deb/usr/share/applications/ak820-linux.desktop"
+          test -f "$TMP/deb/usr/share/ak820-linux/ak820-linux-autostart.desktop"
+          grep -qx "Exec=ak820-linux --minimized" \
+            "$TMP/deb/usr/share/ak820-linux/ak820-linux-autostart.desktop"
           test -f "$TMP/deb/usr/share/icons/hicolor/scalable/apps/ak820-linux.svg"
           test -f "$TMP/deb/usr/share/icons/hicolor/256x256/apps/ak820-linux.png"
           [[ "$("$TMP/deb/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
@@ -183,6 +187,7 @@ jobs:
           test -f "$TMP/rpm/usr/lib/udev/rules.d/99-ajazz-ak820-pro.rules"
           test -f "$TMP/rpm/usr/lib/systemd/user/ak820-sync.timer"
           test -f "$TMP/rpm/usr/share/applications/ak820-linux.desktop"
+          test -f "$TMP/rpm/usr/share/ak820-linux/ak820-linux-autostart.desktop"
           test -f "$TMP/rpm/usr/share/icons/hicolor/256x256/apps/ak820-linux.png"
           [[ "$("$TMP/rpm/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
           [[ "$("$TMP/rpm/usr/bin/ak820-linux" --version)" == "ak820-linux ${VERSION}" ]]
@@ -191,6 +196,7 @@ jobs:
           tar -xzf "release-assets/ak820-linux-${VERSION}-x86_64-linux.tar.gz" -C "$TMP"
           test -x "$TMP/ak820-linux-${VERSION}/usr/bin/ak820ctl"
           test -x "$TMP/ak820-linux-${VERSION}/usr/bin/ak820-linux"
+          test -f "$TMP/ak820-linux-${VERSION}/usr/share/ak820-linux/ak820-linux-autostart.desktop"
           [[ "$("$TMP/ak820-linux-${VERSION}/usr/bin/ak820ctl" --version)" == "$EXPECT" ]]
 
           echo "== Source archive =="

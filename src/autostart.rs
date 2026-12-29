@@ -57,6 +57,21 @@ pub fn exec_line(path: &str, minimized: bool) -> String {
     }
 }
 
+/// Returns whether an existing autostart entry launches the app minimized,
+/// or `None` when the entry does not exist.
+pub fn is_minimized(config_home: &Path) -> Option<bool> {
+    let body = fs::read_to_string(desktop_file_path(config_home)).ok()?;
+    Some(desktop_exec_minimized(&body))
+}
+
+/// True when the `.desktop` body's `Exec=` line carries `--minimized`.
+pub fn desktop_exec_minimized(body: &str) -> bool {
+    body.lines()
+        .find_map(|line| line.strip_prefix("Exec="))
+        .map(|exec| exec.split_whitespace().any(|arg| arg == "--minimized"))
+        .unwrap_or(false)
+}
+
 /// Renders the `.desktop` body.
 pub fn desktop_entry(exec: &str) -> String {
     format!(
@@ -136,5 +151,24 @@ mod tests {
             exec_line("/home/user/My Apps/ak820-linux", true),
             "\"/home/user/My Apps/ak820-linux\" --minimized"
         );
+    }
+
+    #[test]
+    fn minimized_flag_roundtrips_through_the_desktop_file() {
+        let home = temp_home("minimized");
+        assert_eq!(is_minimized(&home), None);
+        enable(&home, "/usr/bin/ak820-linux", false).unwrap();
+        assert_eq!(is_minimized(&home), Some(false));
+        enable(&home, "/usr/bin/ak820-linux", true).unwrap();
+        assert_eq!(is_minimized(&home), Some(true));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn installed_autostart_template_launches_minimized() {
+        let body = include_str!("../packaging/ak820-linux-autostart.desktop");
+        assert!(body.contains("Name=AK820-Linux"));
+        assert!(body.contains("Exec=ak820-linux --minimized"));
+        assert!(desktop_exec_minimized(body));
     }
 }

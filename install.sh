@@ -40,6 +40,9 @@ SERVICE_UNIT="ak820-sync.timer"
 CHECKSUMS_FILE="SHA256SUMS"
 CONFIG_DIR="ak820-linux"
 LEGACY_CONFIG_DIR="ak820ctl"
+AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+AUTOSTART_FILE="$AUTOSTART_DIR/ak820-linux.desktop"
+AUTOSTART_TEMPLATE="/usr/share/ak820-linux/ak820-linux-autostart.desktop"
 
 PUBLIC_KEY_PEM="$(cat <<'EOF'
 -----BEGIN PUBLIC KEY-----
@@ -339,6 +342,33 @@ post_install() {
   refresh_desktop
 }
 
+install_user_autostart() {
+  # First-time installs start minimized in the system tray; the entry is
+  # mirrored and can be disabled from the GUI Settings tab.
+  if [ -e "$AUTOSTART_FILE" ]; then
+    return 0
+  fi
+  mkdir -p "$AUTOSTART_DIR"
+  if [ -r "$AUTOSTART_TEMPLATE" ]; then
+    install -m 0644 "$AUTOSTART_TEMPLATE" "$AUTOSTART_FILE"
+  else
+    {
+      printf '%s\n' '[Desktop Entry]'
+      printf '%s\n' 'Type=Application'
+      printf '%s\n' 'Version=1.0'
+      printf '%s\n' 'Name=AK820-Linux'
+      printf '%s\n' 'Comment=Ajazz AK820 Pro control panel and TFT clock sync'
+      printf '%s\n' 'Exec=ak820-linux --minimized'
+      printf '%s\n' 'Icon=ak820-linux'
+      printf '%s\n' 'Terminal=false'
+      printf '%s\n' 'Categories=Settings;HardwareSettings;Utility;'
+      printf '%s\n' 'X-GNOME-Autostart-enabled=true'
+    } > "$AUTOSTART_FILE"
+    chmod 0644 "$AUTOSTART_FILE"
+  fi
+  ok "Autostart entry installed: $AUTOSTART_FILE (disable in Settings)"
+}
+
 verify_installed_version() {
   local cli gui
   cli="$(installed_version)"
@@ -392,6 +422,9 @@ do_install() {
   esac
 
   post_install
+  if [ -z "$old" ]; then
+    install_user_autostart
+  fi
   verify_installed_version
   echo
   ok "$APP_NAME $VERSION installed."
@@ -426,7 +459,8 @@ do_uninstall() {
   rm -f -- "$HOME/.local/bin/ak820ctl" "$HOME/.local/bin/ak820ctl-gui" \
     "$HOME/.local/bin/ak820-linux" 2>/dev/null || true
   rm -f -- "$HOME/.config/systemd/user/ak820-sync.service" \
-    "$HOME/.config/systemd/user/ak820-sync.timer" 2>/dev/null || true
+    "$HOME/.config/systemd/user/ak820-sync.timer" \
+    "$AUTOSTART_FILE" 2>/dev/null || true
   if command -v udevadm >/dev/null 2>&1; then
     run_root udevadm control --reload-rules >/dev/null 2>&1 || true
   fi

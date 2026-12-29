@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=AK820-Linux
+Comment=Ajazz AK820 Pro control panel and TFT clock sync
+Exec=ak820-linux --minimized
+Icon=ak820-linux
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+X-GNOME-Autostart-enabled=true

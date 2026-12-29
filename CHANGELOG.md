@@ -5,6 +5,26 @@ All notable changes to `AK820-Linux` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-29
+
+### Added
+
+- Default XDG autostart template (`packaging/ak820-linux-autostart.desktop`,
+  installed as `/usr/share/ak820-linux/ak820-linux-autostart.desktop`) with
+  `Exec=ak820-linux --minimized`. The one-command installer copies it to
+  `~/.config/autostart/ak820-linux.desktop` for first-time users so the app is
+  available in the system tray after login; upgrades keep the user's existing
+  entry, and `--uninstall` removes it.
+- `--tray` is accepted as an alias of `--minimized`.
+
+### Changed
+
+- Settings switches are now labelled **Start with system** and **Start
+  minimized to tray**. Toggling **Start minimized to tray** while autostart is
+  enabled immediately rewrites the `Exec=` line of the desktop entry, and on
+  startup both switches are reconciled with the actual autostart file (so an
+  installer-provided entry is shown correctly).
+
 ## [0.7.8] - 2026-12-27
 
 ### Fixed

@@ -97,6 +97,7 @@ jobs:
           grep -qx "Name=AK820-Linux" packaging/ak820-linux.desktop
           grep -qx "Exec=ak820-linux" packaging/ak820-linux.desktop
           grep -qx "Icon=ak820-linux" packaging/ak820-linux.desktop
+          grep -qx "Exec=ak820-linux --minimized" packaging/ak820-linux-autostart.desktop
           for size in 16 24 32 48 64 128 192 256 512; do
             test -s "packaging/icons/ak820-linux-${size}.png"
           done

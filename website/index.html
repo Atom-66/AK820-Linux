@@ -298,7 +298,7 @@ details[open] summary{border-bottom:1px solid var(--color-border);margin-bottom:
       <h1>Lighting, TFT clock and background sync for the AK820 Pro.</h1>
       <p class="lead">A tiny CLI plus a native Ajazz-styled GUI sharing one <code class="inline-code">config.toml</code> profile: live RGB preview, TFT image/GIF preview, keymaps and macros, profiles, tray, autostart and verified in-app updates. No Electron and no resident daemon: udev and a one-shot systemd user timer sync the TFT clock at plug-in and login.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Download v0.7.8</a>
+        <a class="btn btn-primary" href="https://github.com/Atom-66/AK820-Linux/releases/latest" rel="noopener">Download v0.8.0</a>
         <a class="btn" href="#install">Install in one command</a>
         <a class="btn" href="#download">All packages</a>
       </div>
@@ -396,7 +396,7 @@ details[open] summary{border-bottom:1px solid var(--color-border);margin-bottom:
       <div class="sync-step">
         <span class="num">03 · on demand</span>
         <h3>GUI runs only when open — or stays in the tray</h3>
-        <p>Launch <code class="inline-code">ak820-linux</code> from the menu or terminal. Closing the window hides it to the system tray by default; quit with tray → Zakończ or Ctrl+Q. Optional autostart and <code class="inline-code">--minimized</code> keep it available after login without a background daemon.</p>
+        <p>Launch <code class="inline-code">ak820-linux</code> from the menu or terminal. Closing the window hides it to the system tray by default; quit with tray → Quit or Ctrl+Q. A fresh install adds an XDG autostart entry (<code class="inline-code">Exec=ak820-linux --minimized</code>, toggleable in Settings) so the app is ready in the tray after login without a background daemon.</p>
       </div>
     </div>
   </div>
@@ -465,17 +465,17 @@ details[open] summary{border-bottom:1px solid var(--color-border);margin-bottom:
     <div class="section-head">
       <span class="eyebrow">Download</span>
       <h2>Direct packages from GitHub Releases.</h2>
-      <p class="lead">Version 0.7.8. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
+      <p class="lead">Version 0.8.0. Checksums are signed with the Atom-66 release key; manual packages remain available alongside the one-command installer.</p>
     </div>
     <div class="download-grid">
       <div class="asset-list">
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/ak820-linux-0.7.8-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/ak820-linux_0.7.8_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/ak820-linux-0.7.8-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/ak820-linux-0.7.8-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/ak820-linux-0.7.8-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
-        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.7.8/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/ak820-linux-0.8.0-1-x86_64.pkg.tar.zst"><b>Arch / Garuda package</b><span>.pkg.tar.zst ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/ak820-linux_0.8.0_amd64.deb"><b>Debian / Ubuntu package</b><span>.deb ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/ak820-linux-0.8.0-1.x86_64.rpm"><b>Fedora package</b><span>.rpm ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/ak820-linux-0.8.0-x86_64-linux.tar.gz"><b>Generic Linux binaries</b><span>.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/ak820-linux-0.8.0-src.tar.gz"><b>Source archive</b><span>src.tar.gz ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/SHA256SUMS"><b>Checksums</b><span>SHA256SUMS ↓</span></a>
+        <a class="asset" href="https://github.com/Atom-66/AK820-Linux/releases/download/v0.8.0/SHA256SUMS.sig"><b>Ed25519 signature</b><span>SHA256SUMS.sig ↓</span></a>
       </div>
       <div class="download-aside">
         <div class="card">
@@ -543,7 +543,7 @@ details[open] summary{border-bottom:1px solid var(--color-border);margin-bottom:
         <a href="https://atomcode.pl" rel="noopener" target="_blank">Atom-66 ecosystem</a>
       </div>
     </div>
-    <div class="footer-bottom"><span class="nowrap">© 2026 ATOM (Atom-66)</span> · AK820-Linux 0.7.8 · ak820.atomcode.pl · <span class="nowrap">GPL-3.0-or-later</span></div>
+    <div class="footer-bottom"><span class="nowrap">© 2026 ATOM (Atom-66)</span> · AK820-Linux 0.8.0 · ak820.atomcode.pl · <span class="nowrap">GPL-3.0-or-later</span></div>
   </div>
 </footer>
 <script>

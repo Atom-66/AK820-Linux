@@ -322,7 +322,7 @@ Start it from the application menu or terminal:
 
 ```sh
 ak820-linux            # normal window
-ak820-linux --minimized  # start hidden in the system tray
+ak820-linux --minimized  # start hidden in the system tray (alias: --tray)
 ```
 
 The UI is a modern dark **Studio** design system: graphite surfaces
@@ -395,7 +395,9 @@ for device/connection status, profiles, save state and **Apply to keyboard**:
   can be sent to the keyboard from the editor; arbitrary remaps/macros stay in
   the local profile JSON until their encoding is captured,
 * **Settings** — profiles (add/switch, JSON/TOML import/export), autostart
-  (`~/.config/autostart/ak820-linux.desktop`, optional `--minimized`),
+  (`~/.config/autostart/ak820-linux.desktop`: **Start with system** creates or
+  removes it, **Start minimized to tray** adds or removes `--minimized` in its
+  `Exec=` and rewrites the entry immediately),
   close-to-tray, automatic TFT clock sync on app startup, hardware settings:
   Win lock sends the captured `0x18`/`0x17`/`0x02` transaction immediately;
   Sleep Time and Key Response Time send the captured `0x18`/`0x17`/data/`0x02`
@@ -421,8 +423,13 @@ opens **Open AK820-Linux**, **Active profile** submenu, **Sync time now** and
 tray/DBus is available the app still runs normally.
 
 `sync_clock_on_start` (default ON) sends the current time to the keyboard right
-after the GUI starts. Autostart is managed in Settings; `--minimized` starts
-the app in the tray. Runtime update signature verification uses the `openssl`
+after the GUI starts. `--minimized` (alias `--tray`) starts the app hidden in
+the tray while holding `$XDG_RUNTIME_DIR/ak820-linux/gui.lock`, so
+`ak820-sync.service` skips its run and the GUI performs the startup clock sync
+itself. First-time installs create a default
+`~/.config/autostart/ak820-linux.desktop` with `Exec=ak820-linux --minimized`
+(disable or change it in Settings; upgrades preserve your existing choice).
+Runtime update signature verification uses the `openssl`
 command.
 
 ## Pending HID frames to capture

@@ -2,7 +2,7 @@
 %global _build_id_links none
 
 Name:           ak820-linux
-Version:        0.7.8
+Version:        0.8.0
 Release:        1
 Summary:        AK820-Linux native GUI + CLI for Ajazz AK820 Pro backlight and TFT clock
 License:        GPL-3.0-or-later
@@ -49,6 +49,7 @@ cp -a usr %{buildroot}/
 /usr/lib/systemd/user/ak820-sync.timer
 /usr/lib/systemd/user-preset/90-ak820-linux.preset
 /usr/share/applications/ak820-linux.desktop
+/usr/share/ak820-linux/ak820-linux-autostart.desktop
 /usr/share/icons/hicolor/scalable/apps/ak820-linux.svg
 /usr/share/icons/hicolor/16x16/apps/ak820-linux.png
 /usr/share/icons/hicolor/24x24/apps/ak820-linux.png
@@ -67,6 +68,14 @@ cp -a usr %{buildroot}/
 /usr/share/doc/ak820-linux/ak820-cjk-subset.otf
 
 %changelog
+* Tue Dec 29 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.8.0-1
+- Ship a default XDG autostart template (`Exec=ak820-linux --minimized`) and
+  install it for first-time users so the app starts in the system tray;
+  uninstall removes the entry.
+- Rename the Settings switches to Start with system and Start minimized to
+  tray, rewrite the autostart Exec immediately when either changes, and
+  reconcile the switches with the actual desktop entry at startup.
+- Accept `--tray` as an alias for `--minimized`.
 * Sun Dec 27 2026 Atom-66 <wojtekkrawiec66@gmail.com> - 0.7.8-1
 - Make Apply lighting / Apply to keyboard reliable on the first click: hold
   the HID lock for the whole live-query cycle, pause polling through the full

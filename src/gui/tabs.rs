@@ -1063,16 +1063,8 @@ impl GuiApp {
                         "Close to tray on X; exit: Quit or Ctrl+Q",
                         self.settings.close_to_tray,
                     ),
-                    (
-                        1,
-                        "Start minimized to tray (--minimized)",
-                        self.settings.start_minimized,
-                    ),
-                    (
-                        2,
-                        "Launch with the system (autostart)",
-                        self.settings.autostart_enabled,
-                    ),
+                    (1, "Start with system", self.settings.autostart_enabled),
+                    (2, "Start minimized to tray", self.settings.start_minimized),
                     (
                         3,
                         "Sync TFT clock when the app starts",
@@ -1089,10 +1081,15 @@ impl GuiApp {
                     if ui.checkbox(&mut flag, tr!(lang, label)).changed() {
                         match index {
                             0 => self.settings.close_to_tray = flag,
-                            1 => self.settings.start_minimized = flag,
-                            2 => {
+                            1 => {
                                 self.settings.autostart_enabled = flag;
                                 autostart_changed = true;
+                            }
+                            2 => {
+                                self.settings.start_minimized = flag;
+                                if self.settings.autostart_enabled {
+                                    autostart_changed = true;
+                                }
                             }
                             3 => self.settings.sync_clock_on_start = flag,
                             4 => {

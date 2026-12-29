@@ -558,6 +558,22 @@ impl GuiApp {
                 AppSettings::default()
             }
         };
+        // The autostart .desktop entry is the source of truth for both
+        // switches, so an installer-provided default entry (or a manual edit)
+        // is reflected in Settings immediately.
+        let autostart_home = autostart::config_home();
+        let autostart_enabled = autostart::is_enabled(&autostart_home);
+        let mut autostart_drift = settings.autostart_enabled != autostart_enabled;
+        settings.autostart_enabled = autostart_enabled;
+        if let Some(minimized) = autostart::is_minimized(&autostart_home) {
+            if settings.start_minimized != minimized {
+                settings.start_minimized = minimized;
+                autostart_drift = true;
+            }
+        }
+        if autostart_drift {
+            let _ = settings.save(&settings_path);
+        }
         if settings.active_profile.trim().is_empty() {
             settings.active_profile = "default".to_owned();
         }
@@ -2247,7 +2263,7 @@ pub fn run() -> eframe::Result {
             "ak820-linux {APP_VERSION}\n\n\
              AK820-Linux native GUI for the Ajazz AK820 Pro (backlight, per-key RGB, TFT screen, \
              keymap & macros, tray, autostart and verified updates).\n\
-             Usage: ak820-linux [--version] [--help] [--minimized] [--dry-run]\n\
+             Usage: ak820-linux [--version] [--help] [--minimized|--tray] [--dry-run]\n\
              Profile: ~/.config/ak820-linux/config.toml (override with AK820LINUX_CONFIG).\n\
              App settings: ~/.config/ak820-linux/app.json."
         );
@@ -2280,7 +2296,7 @@ pub fn run() -> eframe::Result {
     let start_minimized = settings_start_minimized
         || args
             .iter()
-            .any(|arg| arg == "--minimized" || arg == "--hidden");
+            .any(|arg| arg == "--minimized" || arg == "--tray" || arg == "--hidden");
     let start_dry_run = args.iter().any(|arg| arg == "--dry-run");
 
     let mut viewport = egui::ViewportBuilder::default()
